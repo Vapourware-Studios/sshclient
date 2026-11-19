@@ -12,13 +12,9 @@ async function main() {
     const extension = format === 'pacman' ? 'pkg.tar.zst' : format;
     const suffix = `linux-${getArtifactArchName(Arch[arch], format)}.${extension}`;
     const name = `sshclient-${version}-${suffix}`;
-    const stableName = `sshclient-${suffix}`;
     const hash = crypto.createHash('sha256');
     for await (const chunk of fs.createReadStream(path.join('release', name))) hash.update(chunk);
-    const digest = hash.digest('hex');
-    // Stable release URLs let native package-manager commands survive upgrades.
-    fs.copyFileSync(path.join('release', name), path.join('release', stableName));
-    lines.push(`${digest}  ${name}`, `${digest}  ${stableName}`);
+    lines.push(`${hash.digest('hex')}  ${name}`);
   }
   fs.writeFileSync(path.join('release', `SHA256SUMS-linux-${arch}`), `${lines.join('\n')}\n`);
 }
