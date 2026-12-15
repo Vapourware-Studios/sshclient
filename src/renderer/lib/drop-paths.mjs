@@ -12,10 +12,19 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 // safe set. Unlike single quotes, this reads the same in sh, bash, zsh, dash,
 // ksh and csh, history expansion (!) included. Characters past ASCII are left
 // alone.
-const POSIX_SPECIAL = /[^A-Za-z0-9_\-.,/:@%+= -￿]/g;
+const POSIX_SPECIAL = /[^A-Za-z0-9_\-.,/:@%+=\u00a0-\uffff]/g;
 
 // PowerShell ends a single-quoted string at any of these, not only at '.
-const POWERSHELL_QUOTES = /['‘’‚‛]/g;
+const POWERSHELL_QUOTES = /['\u2018\u2019\u201a\u201b]/g;
+
+// cmd expands %NAME% even inside double quotes, and with delayed expansion on
+// it expands !NAME! and drops a stray !. Nor can it escape a " inside quotes.
+// A lone %, as in "100% done", is left as typed at the prompt.
+const CMD_UNSAFE = /["!]|%[^%]+%/;
+
+function isUnsafe(path, family) {
+  return CONTROL_CHARS.test(path) || (family === 'cmd' && CMD_UNSAFE.test(path));
+}
 
 /**
  * @param {string | undefined} shell The shell's path or command name.
@@ -55,9 +64,7 @@ export function dropText(paths, shell) {
   if (usable.length === 0) return { error: 'no-paths' };
 
   const family = shellFamily(shell);
-  // cmd has no way to escape a double quote inside one.
-  const unsafe = usable.some((p) => CONTROL_CHARS.test(p) || (family === 'cmd' && p.includes('"')));
-  if (unsafe) return { error: 'unsafe-name' };
+  if (usable.some((p) => isUnsafe(p, family))) return { error: 'unsafe-name' };
 
   return { text: `${usable.map((p) => quotePath(p, family)).join(' ')} ` };
 }
@@ -79,5 +86,5 @@ export function dropNotice(kind) {
 /** What to show for each `dropText` error. */
 export const DROP_ERROR_NOTICES = {
   'no-paths': 'Those items are not files on this computer, so there is no path to insert.',
-  'unsafe-name': 'That file name contains control characters, so its path was not inserted.',
+  'unsafe-name': 'That file name cannot be typed safely into this shell, so its path was not inserted.',
 };

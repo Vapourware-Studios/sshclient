@@ -73,7 +73,28 @@ test('dropText refuses names with control characters, which a shell could run as
   assert.deepEqual(dropText(['/tmp/a\nrm -rf ~'], '/bin/zsh'), { error: 'unsafe-name' });
   assert.deepEqual(dropText(['/tmp/a\u001b[201~b'], '/bin/zsh'), { error: 'unsafe-name' });
   assert.deepEqual(dropText(['C:\\a\rb'], 'powershell.exe'), { error: 'unsafe-name' });
+});
+
+test('dropText refuses names cmd would expand or cannot quote', async () => {
+  const { dropText } = await load();
+
+  assert.deepEqual(dropText(['C:\\demo\\%USERNAME%.txt'], 'cmd.exe'), { error: 'unsafe-name' });
+  assert.deepEqual(dropText(['C:\\demo\\a%PATH:~0,3%b.txt'], 'cmd.exe'), { error: 'unsafe-name' });
+  assert.deepEqual(dropText(['C:\\demo\\wow!.txt'], 'cmd.exe'), { error: 'unsafe-name' });
   assert.deepEqual(dropText(['C:\\a"b'], 'cmd.exe'), { error: 'unsafe-name' });
+});
+
+test('dropText keeps a lone percent sign for cmd, which leaves it as typed', async () => {
+  const { dropText } = await load();
+
+  assert.deepEqual(dropText(['C:\\demo\\100% done.txt'], 'cmd.exe'), { text: '"C:\\demo\\100% done.txt" ' });
+});
+
+test('dropText leaves percent and exclamation marks to shells that do not expand them', async () => {
+  const { dropText } = await load();
+
+  assert.deepEqual(dropText(['C:\\demo\\%USERNAME%!.txt'], 'pwsh.exe'), { text: "'C:\\demo\\%USERNAME%!.txt' " });
+  assert.deepEqual(dropText(['/tmp/%HOME%!'], '/bin/zsh'), { text: '/tmp/%HOME%\\! ' });
 });
 
 test('dropText reports when no dropped item has a path on disk', async () => {
@@ -95,10 +116,11 @@ test('dropNotice points remote hosts at SFTP and stays quiet for local terminals
 test('every dropText error has a notice to show', async () => {
   const { DROP_ERROR_NOTICES, dropText } = await load();
 
-  for (const paths of [[''], ['/tmp/a\nb']]) {
-    const { error } = dropText(paths, '/bin/zsh');
+  for (const [paths, shell] of [[[''], '/bin/zsh'], [['/tmp/a\nb'], '/bin/zsh'], [['C:\\%OS%'], 'cmd.exe']]) {
+    const { error } = dropText(paths, shell);
     assert.equal(typeof DROP_ERROR_NOTICES[error], 'string');
   }
+  assert.doesNotMatch(DROP_ERROR_NOTICES['unsafe-name'], /control characters/);
 });
 
 for (const name of ['sh', 'bash', 'zsh', 'dash', 'ksh']) {
