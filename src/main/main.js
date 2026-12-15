@@ -13,7 +13,10 @@ const share = require('./share');
 const updater = require('./updater');
 const feedbackPrompt = require('./feedbackPrompt');
 const localNetwork = require('./localNetwork');
+const { lockToApp } = require('./navigationGuard');
+const { pathToFileURL } = require('url');
 const isMac = process.platform === 'darwin';
+const DEV_RENDERER_URL = 'http://localhost:5173';
 
 const FEEDBACK_URL =
   process.env.SSHCLIENT_FEEDBACK_URL || 'https://feedback.vapourware-studios.net/feedback';
@@ -134,12 +137,14 @@ function createWindow() {
     });
   }
 
-  if (process.argv.includes('--dev')) {
-    win.loadURL('http://localhost:5173');
-    win.webContents.openDevTools();
-  } else {
-    win.loadFile(path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html'));
-  }
+  const isDev = process.argv.includes('--dev');
+  const appUrl = isDev
+    ? DEV_RENDERER_URL
+    : pathToFileURL(path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html')).href;
+  lockToApp(win.webContents, appUrl);
+
+  win.loadURL(appUrl);
+  if (isDev) win.webContents.openDevTools();
 }
 
 const pendingHostKeyDecisions = new Map();
