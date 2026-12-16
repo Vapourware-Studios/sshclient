@@ -1,6 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SSH Client",
+  "mainBinaryName": "sshclient",
   "version": "../package.json",
   "identifier": "net.vapourware-studios.sshclient",
   "build": {
@@ -23,14 +24,63 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "app",
+      "dmg",
+      "nsis",
+      "msi",
+      "appimage",
+      "deb",
+      "rpm"
+    ],
+    "publisher": "Vapourware-Studios",
+    "homepage": "https://github.com/Vapourware-Studios/sshclient",
+    "license": "GPL-3.0-only",
+    "copyright": "Vapourware-Studios",
     "category": "DeveloperTool",
     "shortDescription": "SSH + SFTP client",
     "longDescription": "An SSH and SFTP client with a tabbed terminal, saved hosts and an encrypted vault.",
     "icon": [
-      "../build/icon.png"
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "12.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "xdg-utils"
+        ],
+        "recommends": [
+          "libsecret-tools"
+        ],
+        "section": "net",
+        "desktopTemplate": "linux/sshclient.desktop"
+      },
+      "rpm": {
+        "depends": [
+          "xdg-utils"
+        ],
+        "recommends": [
+          "/usr/bin/secret-tool"
+        ],
+        "desktopTemplate": "linux/sshclient.desktop"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
   },
   "plugins": {
     "deep-link": {
