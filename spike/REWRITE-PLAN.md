@@ -1,0 +1,58 @@
+# Rust/Tauri rewrite — phased plan
+
+Goal: replace the Electron main process (~7.6k lines in `src/main` +
+`src/preload`) with a Rust backend on Tauri 2. The React renderer stays as
+is. Each phase ends in something testable and does not need the next one.
+
+## Strategy
+
+- **Keep the renderer unchanged.** The renderer only talks to the main
+  process through `window.api` (89 IPC channels). Phase 2 ships a
+  `window.api` shim that maps the same calls onto Tauri `invoke`/`listen`,
+  so React code needs no edits.
+- **Pure crates first, Tauri glue last.** Engines live in `crates/*` with no
+  Tauri dependency and are tested against real servers. The Tauri app is
+  a thin adapter.
+- **Same on-disk formats.** Vault, known hosts, keys and settings keep their
+  existing formats, so an Electron user can upgrade without losing data.
+
+## Phases
+
+| # | Phase | Replaces | Status |
+|---|-------|----------|--------|
+| 0 | Spike: russh compat probe, WebKitGTK research | — | done |
+| 1 | `ssh-core` crate: SSH, SFTP, forwards, agent, keys, flags | `ssh.js`, `sshFlags.js`, key gen/import in `main.js` | done |
+| 2 | Tauri 2 shell + `window.api` shim; window hardening, navigation guard | `main.js` window setup, `preload.js`, `navigationGuard.js` | next |
+| 3 | `vault` crate: scrypt + AES-256-GCM, same file format; known hosts, keys store | `vault.js` | |
+| 4 | Wire `ssh-core` to `ssh:*`, `sftp:*`, `keys:*` channels; host-key and password prompts over events | IPC handlers in `main.js` | |
+| 5 | Local terminal (portable-pty), serial port, dropped paths, shell helpers | `localTerm.js`, `serial.js`, `shell.js`, `localNetwork.js` | |
+| 6 | Sync, share (WebSocket + NaCl), feedback prompt | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js` | |
+| 7 | Termius import (LevelDB + Snappy reader) | `termiusImport.js`, `leveldbReader.js` | |
+| 8 | Updater (`tauri-plugin-updater`); one bridge Electron release that migrates the data dir | `updater.js` | |
+| 9 | Packaging + CI for macOS/Windows/Linux; Linux WebKitGTK mitigations; manual test matrix | electron-builder config | |
+| 10 | Security re-audit, parity checklist, remove Electron | — | |
+
+Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
+
+## Phase 1 notes (`crates/ssh-core`)
+
+- Built on russh 0.66 + russh-sftp 4. Algorithm lists are pinned to what
+  ssh2 offered so every server that worked before still works.
+- Host-key hashes and key fingerprints match the old ones byte for byte, so
+  existing known-hosts entries stay valid.
+- Errors keep the old user-facing strings.
+- Tests: unit tests plus end-to-end tests against a throwaway `sshd` on
+  127.0.0.1 (`cargo test -p ssh-core`; live tests skip if `sshd` is missing).
+- Not yet covered by live tests: password and keyboard-interactive auth
+  (need a PAM-backed server), `ssh-copy-id` style key install (would touch
+  the real `authorized_keys`), Pageant on Windows, PuTTY `.ppk` keys,
+  high-latency links.
+
+## Risks
+
+- **Linux webview** (WebKitGTK): NVIDIA blank windows, `backdrop-filter`
+  under the DMABUF workaround, resize stutter. Mitigations in
+  `spike/README.md`; Tauri 3 CEF runtime is the fallback.
+- **Data migration**: phase 8 bridge release must run before users switch.
+- **Windows agent/Pageant**: implemented, untested until a Windows CI
+  runner exists (phase 9).

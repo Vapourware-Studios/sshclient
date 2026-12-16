@@ -90,3 +90,5 @@ wired to a russh PTY channel through `invoke` and events. Run it on a real
 Linux desktop with an NVIDIA GPU, on both X11 and Wayland, and measure
 keystroke echo latency and resize behavior. That is the part this probe
 cannot answer from a Mac.
+
+The full phased plan is in [REWRITE-PLAN.md](REWRITE-PLAN.md).

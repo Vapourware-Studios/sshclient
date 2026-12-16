@@ -153,3 +153,6 @@ vite.config.ts.timestamp-*
 .npmrc
 .nmprc
 /docs/*
+
+# Rust build output
+/target/
