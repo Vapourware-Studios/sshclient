@@ -8,7 +8,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const cspOnBuild = {
   name: 'inject-csp-on-build',
-  apply: 'build',
+  // The Tauri shell serves its own CSP header, which also has to allow its
+  // IPC endpoint; a second policy in a meta tag would block that.
+  // TAURI_ENV_PLATFORM is set by the Tauri CLI around `npm run build`.
+  apply: (config, { command }) => command === 'build' && !process.env.TAURI_ENV_PLATFORM,
   transformIndexHtml() {
     return [
       {

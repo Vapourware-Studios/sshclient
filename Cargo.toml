@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ssh-core"]
+members = ["crates/ssh-core", "src-tauri"]
 exclude = ["spike/ssh-probe"]
 
 [workspace.package]

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SSH Client",
+  "version": "../package.json",
+  "identifier": "net.vapourware-studios.sshclient",
+  "build": {
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../dist/renderer",
+    "beforeDevCommand": "npm run dev:renderer",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [],
+    "macOSPrivateApi": true,
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "connect-src": "'self' ipc: http://ipc.localhost"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "DeveloperTool",
+    "shortDescription": "SSH + SFTP client",
+    "longDescription": "An SSH and SFTP client with a tabbed terminal, saved hosts and an encrypted vault.",
+    "icon": ["../build/icon.png"]
+  }
+}

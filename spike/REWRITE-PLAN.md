@@ -22,8 +22,8 @@ is. Each phase ends in something testable and does not need the next one.
 |---|-------|----------|--------|
 | 0 | Spike: russh compat probe, WebKitGTK research | — | done |
 | 1 | `ssh-core` crate: SSH, SFTP, forwards, agent, keys, flags | `ssh.js`, `sshFlags.js`, key gen/import in `main.js` | done |
-| 2 | Tauri 2 shell + `window.api` shim; window hardening, navigation guard | `main.js` window setup, `preload.js`, `navigationGuard.js` | next |
-| 3 | `vault` crate: scrypt + AES-256-GCM, same file format; known hosts, keys store | `vault.js` | |
+| 2 | Tauri 2 shell + `window.api` shim; window hardening, navigation guard | `main.js` window setup, `preload.js`, `navigationGuard.js` | done |
+| 3 | `vault` crate: scrypt + AES-256-GCM, same file format; known hosts, keys store | `vault.js` | next |
 | 4 | Wire `ssh-core` to `ssh:*`, `sftp:*`, `keys:*` channels; host-key and password prompts over events | IPC handlers in `main.js` | |
 | 5 | Local terminal (portable-pty), serial port, dropped paths, shell helpers | `localTerm.js`, `serial.js`, `shell.js`, `localNetwork.js` | |
 | 6 | Sync, share (WebSocket + NaCl), feedback prompt | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js` | |
@@ -47,6 +47,26 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
   (need a PAM-backed server), `ssh-copy-id` style key install (would touch
   the real `authorized_keys`), Pageant on Windows, PuTTY `.ppk` keys,
   high-latency links.
+
+## Phase 2 notes (`src-tauri`)
+
+- Run it: `npm run dev:tauri` (Vite + app) or `npm run build:tauri`.
+- `src/renderer/lib/tauri-bridge.mjs` rebuilds `window.api` on Tauri
+  `invoke`/`listen`; `main.jsx` imports it first and it does nothing under
+  Electron. A test keeps it in step with every method in `preload.js`.
+- Channel `sftp:transferRemote` is Rust command `sftp_transfer_remote`, with
+  the method's arguments passed by name. Events keep their channel names.
+- Ported: window chrome (inset traffic lights on macOS, frameless
+  elsewhere), `window:*` commands and events, `ping`, `app:info`, the
+  navigation guard (no other origin, no new windows), macOS staying alive
+  after its window closes.
+- The window is blank until phase 3: `App.jsx` renders nothing until
+  `vaultStatus()` answers, and every not-yet-ported command rejects with
+  "Command … not found".
+- Gaps to close later: `pathForFile` returns `''` (dropped files need
+  Tauri's drag-drop event, phase 5); the macOS 26 liquid glass addon is
+  replaced by native vibrancy; single instance and `sshclient://` deep
+  links move with sync/share (phase 6).
 
 ## Risks
 

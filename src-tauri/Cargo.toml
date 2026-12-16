@@ -1,0 +1,25 @@
+[package]
+name = "sshclient-app"
+version = "0.2.0"
+description = "Tauri shell for sshclient: hosts the React renderer and the Rust backends"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sshclient_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[features]
+# Set by the Tauri CLI for release builds: serve the bundled renderer instead
+# of the Vite dev server.
+custom-protocol = ["tauri/custom-protocol"]

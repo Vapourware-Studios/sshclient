@@ -11,6 +11,9 @@
     "dev": "concurrently -k \"npm:dev:renderer\" \"npm:dev:electron\"",
     "build": "vite build",
     "start": "vite build && electron .",
+    "tauri": "tauri",
+    "dev:tauri": "tauri dev",
+    "build:tauri": "tauri build",
     "dist:mac": "vite build && electron-builder --mac",
     "dist:win": "vite build && electron-builder --win",
     "dist:linux": "vite build && electron-builder --linux",
@@ -159,6 +162,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.2",
+    "@tauri-apps/cli": "^2.13.1",
     "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^10.1.0",
     "electron": "^43.9.2",
@@ -169,6 +173,7 @@
     "wait-on": "^9.0.10"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "class-variance-authority": "^0.7.1",
