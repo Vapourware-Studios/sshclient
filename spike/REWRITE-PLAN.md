@@ -23,10 +23,10 @@ is. Each phase ends in something testable and does not need the next one.
 | 0 | Spike: russh compat probe, WebKitGTK research | — | done |
 | 1 | `ssh-core` crate: SSH, SFTP, forwards, agent, keys, flags | `ssh.js`, `sshFlags.js`, key gen/import in `main.js` | done |
 | 2 | Tauri 2 shell + `window.api` shim; window hardening, navigation guard | `main.js` window setup, `preload.js`, `navigationGuard.js` | done |
-| 3 | `vault` crate: scrypt + AES-256-GCM, same file format; known hosts, keys store | `vault.js` | next |
-| 4 | Wire `ssh-core` to `ssh:*`, `sftp:*`, `keys:*` channels; host-key and password prompts over events | IPC handlers in `main.js` | |
-| 5 | Local terminal (portable-pty), serial port, dropped paths, shell helpers | `localTerm.js`, `serial.js`, `shell.js`, `localNetwork.js` | |
-| 6 | Sync, share (WebSocket + NaCl), feedback prompt | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js` | |
+| 3 | `vault` crate: scrypt + AES-256-GCM, same file format; known hosts, keys store | `vault.js` | done |
+| 4 | Wire `ssh-core` to `ssh:*`, `sftp:*`, `keys:*` channels; host-key and password prompts over events | IPC handlers in `main.js` | done |
+| 5 | Local terminal (portable-pty), serial port, dropped paths, shell helpers | `localTerm.js`, `serial.js`, `shell.js`, `localNetwork.js` | done |
+| 6 | Sync, share (WebSocket + NaCl), feedback prompt | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js` | next |
 | 7 | Termius import (LevelDB + Snappy reader) | `termiusImport.js`, `leveldbReader.js` | |
 | 8 | Updater (`tauri-plugin-updater`); one bridge Electron release that migrates the data dir | `updater.js` | |
 | 9 | Packaging + CI for macOS/Windows/Linux; Linux WebKitGTK mitigations; manual test matrix | electron-builder config | |
@@ -67,6 +67,34 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
   Tauri's drag-drop event, phase 5); the macOS 26 liquid glass addon is
   replaced by native vibrancy; single instance and `sshclient://` deep
   links move with sync/share (phase 6).
+
+## Phases 3–5 notes (`crates/vault`, `src-tauri`)
+
+- `crates/vault` reads and writes the same `vault.sqlite` as `vault.js`:
+  scrypt (N = 2^17, r = 8, p = 1) + AES-256-GCM per record, same tables,
+  same JSON payloads, same error messages. A test runs the real `vault.js`
+  under Node both ways: JS writes and Rust reads, Rust changes the password
+  and JS reads.
+- The Tauri build keeps its own data folder (the app data dir for
+  `net.vapourware-studios.sshclient`), so it cannot damage the Electron
+  vault. `SSHCLIENT_DATA_DIR` points it at another folder, such as a copy.
+  Phase 8 moves the data across.
+- All `vault:*`, `hosts:*`, `keys:*`, `knownHosts:*`, `snippets:*`,
+  `history:*`, `ssh:*`, `sftp:*`, `fs:*`, `dialog:*`, `theme:*`,
+  `local:*` and `serial:*` channels are ported, with the Electron reply
+  shapes (`{ error }` instead of throwing).
+- Checked end to end in the built app against a throwaway `sshd`: vault
+  setup, key import and generation, host save, host-key prompt, shell,
+  resize, port forward, SFTP browse/mkdir/upload/delete, local shell,
+  history, lock and unlock.
+- Changing the master password re-encrypts the vault only. Re-wrapping
+  the sync key on the server comes with sync (phase 6).
+- Dropped file paths: the window keeps the webview's own drag and drop
+  (the SFTP panes need it). On macOS the paths come from the system drag
+  pasteboard. Linux and Windows return none yet (phase 9).
+- Serial: mark and space parity are not supported by the serialport crate.
+- Still rejected until their phase: `share:*`, `account:*`, `feedback:*`,
+  `update:*`, `termius:preview`.
 
 ## Risks
 

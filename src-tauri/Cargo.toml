@@ -18,6 +18,21 @@ tauri = { version = "2.13", features = ["macos-private-api"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
+tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros", "fs"] }
+uuid = { version = "1", features = ["v4"] }
+portable-pty = "0.9"
+serialport = "4"
+ssh-core = { path = "../crates/ssh-core" }
+vault = { path = "../crates/vault" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [features]
 # Set by the Tauri CLI for release builds: serve the bundled renderer instead

@@ -165,3 +165,48 @@ test('platform facts come from the injected env, and the object is frozen', asyn
   assert.ok(Object.isFrozen(api));
   assert.equal(createApi(tauri).platform, 'unknown');
 });
+
+const fileDrag = { dataTransfer: { types: ['Files'] } };
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('dropped files are matched to the dragged paths by name', async () => {
+  const { createDropTracker, createApi } = await load();
+  const drops = createDropTracker(async () => ['/tmp/demo/a.txt', 'C:\\demo\\b.txt']);
+  const api = createApi({ ...fakeTauri(), drops });
+
+  drops.onDragEnter(fileDrag);
+  await settle();
+
+  assert.equal(api.pathForFile({ name: 'b.txt' }), 'C:\\demo\\b.txt');
+  assert.equal(api.pathForFile({ name: 'a.txt' }), '/tmp/demo/a.txt');
+  assert.equal(api.pathForFile({ name: 'missing.txt' }), '');
+});
+
+test('two dropped files with the same name get different paths', async () => {
+  const { createDropTracker } = await load();
+  const drops = createDropTracker(async () => ['/one/same.txt', '/two/same.txt']);
+  drops.onDragEnter(fileDrag);
+  await settle();
+  assert.equal(drops.pathForFile({ name: 'same.txt' }), '/one/same.txt');
+  assert.equal(drops.pathForFile({ name: 'same.txt' }), '/two/same.txt');
+  assert.equal(drops.pathForFile({ name: 'same.txt' }), '');
+});
+
+test('drags that carry no files do not ask for paths, and failures clear them', async () => {
+  const { createDropTracker } = await load();
+  let asked = 0;
+  let fail = false;
+  const drops = createDropTracker(async () => {
+    asked += 1;
+    if (fail) throw new Error('no pasteboard');
+    return ['/tmp/x.txt'];
+  });
+  drops.onDragEnter({ dataTransfer: { types: ['text/plain'] } });
+  drops.onDragEnter(fileDrag);
+  await settle();
+  assert.equal(asked, 1);
+  fail = true;
+  drops.onDragEnter(fileDrag);
+  await settle();
+  assert.equal(drops.pathForFile({ name: 'x.txt' }), '');
+});

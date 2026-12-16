@@ -212,20 +212,56 @@ function subscribe(listen, event, callback) {
   };
 }
 
+function baseName(filePath) {
+  return filePath.split(/[\\/]/).pop();
+}
+
+/**
+ * Electron's `webUtils.getPathForFile` read a dropped File's path off the
+ * file itself; a webview's File has no path. The Tauri build reads the
+ * paths of the drag in progress from the system when it enters the window,
+ * and matches each dropped File to one by name.
+ * @param {() => Promise<string[]>} fetchPaths
+ */
+export function createDropTracker(fetchPaths) {
+  let paths = [];
+  let used = new Set();
+  return {
+    onDragEnter(event) {
+      if (!Array.from(event?.dataTransfer?.types ?? []).includes('Files')) return;
+      fetchPaths().then(
+        (found) => {
+          paths = Array.isArray(found) ? found : [];
+          used = new Set();
+        },
+        () => {
+          paths = [];
+          used = new Set();
+        }
+      );
+    },
+    pathForFile(file) {
+      const index = paths.findIndex((p, i) => !used.has(i) && baseName(p) === file?.name);
+      if (index === -1) return '';
+      used.add(index);
+      return paths[index];
+    },
+  };
+}
+
 /**
  * Builds the `window.api` object.
  * @param {object} deps
  * @param {(cmd: string, args?: object) => Promise<unknown>} deps.invoke
  * @param {(event: string, handler: (message: {payload: unknown}) => void) => Promise<() => void>} deps.listen
  * @param {{platform?: string, osVersion?: string}} [deps.env]
+ * @param {{pathForFile: (file: File) => string}} [deps.drops]
  */
-export function createApi({ invoke, listen, env = {} }) {
+export function createApi({ invoke, listen, env = {}, drops }) {
   const api = {
     platform: env.platform ?? 'unknown',
     osVersion: env.osVersion ?? '',
-    // The webview does not expose where a dropped File lives on disk; the
-    // Tauri build gets dropped paths from its own drag-drop event instead.
-    pathForFile: () => '',
+    pathForFile: (file) => drops?.pathForFile(file) ?? '',
   };
   for (const [method, channel, argNames] of COMMANDS) {
     const command = commandName(channel);

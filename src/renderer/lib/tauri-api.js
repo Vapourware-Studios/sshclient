@@ -4,11 +4,13 @@
 // modules load.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { createApi } from './tauri-bridge.mjs';
+import { createApi, createDropTracker } from './tauri-bridge.mjs';
 
 if (window.__TAURI_INTERNALS__ && !window.api) {
+  const drops = createDropTracker(() => invoke('drop_paths'));
+  window.addEventListener('dragenter', drops.onDragEnter, true);
   Object.defineProperty(window, 'api', {
-    value: createApi({ invoke, listen, env: window.__SSHCLIENT_ENV__ }),
+    value: createApi({ invoke, listen, env: window.__SSHCLIENT_ENV__, drops }),
     writable: false,
     configurable: false,
   });

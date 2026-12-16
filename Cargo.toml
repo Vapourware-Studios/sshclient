@@ -1,9 +1,25 @@
 [workspace]
 resolver = "3"
-members = ["crates/ssh-core", "src-tauri"]
+members = ["crates/ssh-core", "crates/vault", "src-tauri"]
 exclude = ["spike/ssh-probe"]
 
 [workspace.package]
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
+
+# scrypt at N = 2^17 takes seconds unoptimized; keep it fast in dev builds
+# so unlocking the vault in a debug build does not look like a hang.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+# RSA key generation is big-integer work; unoptimized it takes minutes.
+[profile.dev.package.rsa]
+opt-level = 3
+[profile.dev.package.crypto-bigint]
+opt-level = 3

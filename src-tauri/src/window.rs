@@ -60,7 +60,10 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
         .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
         .initialization_script(env::init_script(&env::current()))
         .on_navigation(move |url| nav_guard::is_allowed(url, &allowed))
-        .on_new_window(|_, _| NewWindowResponse::Deny);
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        // Keep the webview's own drag and drop: the SFTP panes drag entries
+        // between each other, and Tauri's handler would swallow every drag.
+        .disable_drag_drop_handler();
 
     let window = platform_chrome(builder).build()?;
     #[cfg(debug_assertions)]
