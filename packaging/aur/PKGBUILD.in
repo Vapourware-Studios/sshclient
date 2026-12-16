@@ -1,0 +1,23 @@
+# Maintainer: Vapourware-Studios <https://github.com/Vapourware-Studios>
+# Rendered per release by scripts/tauri-release/render-manifests.mjs.
+# Repackages the release's .deb; see packaging/README.md.
+pkgname=sshclient-bin
+pkgver={{version}}
+pkgrel=1
+pkgdesc="SSH and SFTP client with a tabbed terminal, saved hosts and an encrypted vault"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Vapourware-Studios/sshclient"
+license=('GPL-3.0-only')
+depends=('webkit2gtk-4.1' 'gtk3' 'xdg-utils' 'hicolor-icon-theme')
+optdepends=('libsecret: import from Termius')
+provides=('sshclient')
+conflicts=('sshclient')
+_release="https://github.com/Vapourware-Studios/sshclient/releases/download/v${pkgver}"
+source_x86_64=("${pkgname}-${pkgver}-x86_64.deb::${_release}/sshclient_${pkgver}_linux_amd64.deb")
+source_aarch64=("${pkgname}-${pkgver}-aarch64.deb::${_release}/sshclient_${pkgver}_linux_arm64.deb")
+sha256sums_x86_64=('{{sha256_linux_x86_64_deb}}')
+sha256sums_aarch64=('{{sha256_linux_aarch64_deb}}')
+
+package() {
+  bsdtar -xf data.tar.* -C "${pkgdir}"
+}

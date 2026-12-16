@@ -1,0 +1,30 @@
+# Homebrew cask for the Vapourware-Studios tap. Rendered per release by
+# scripts/tauri-release/render-manifests.mjs; see packaging/README.md.
+cask "sshclient" do
+  arch arm: "aarch64", intel: "x64"
+
+  version "{{version}}"
+  sha256 arm:   "{{sha256_darwin_aarch64_dmg}}",
+         intel: "{{sha256_darwin_x86_64_dmg}}"
+
+  url "https://github.com/Vapourware-Studios/sshclient/releases/download/v#{version}/sshclient_#{version}_darwin_#{arch}.dmg"
+  name "SSH Client"
+  desc "SSH and SFTP client with a tabbed terminal and an encrypted vault"
+  homepage "https://github.com/Vapourware-Studios/sshclient"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on macos: ">= :monterey"
+
+  app "SSH Client.app"
+
+  zap trash: [
+    "~/Library/Application Support/net.vapourware-studios.sshclient",
+    "~/Library/Caches/net.vapourware-studios.sshclient",
+    "~/Library/Saved Application State/net.vapourware-studios.sshclient.savedState",
+    "~/Library/WebKit/net.vapourware-studios.sshclient",
+  ]
+end

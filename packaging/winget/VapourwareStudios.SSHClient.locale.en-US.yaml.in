@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: VapourwareStudios.SSHClient
+PackageVersion: {{version}}
+PackageLocale: en-US
+Publisher: Vapourware-Studios
+PublisherUrl: https://github.com/Vapourware-Studios
+PackageName: SSH Client
+PackageUrl: https://github.com/Vapourware-Studios/sshclient
+License: GPL-3.0-only
+LicenseUrl: https://github.com/Vapourware-Studios/sshclient/blob/main/LICENSE
+ShortDescription: SSH and SFTP client with a tabbed terminal, saved hosts and an encrypted vault.
+Moniker: sshclient
+Tags:
+  - ssh
+  - sftp
+  - terminal
+ReleaseNotesUrl: https://github.com/Vapourware-Studios/sshclient/releases/tag/v{{version}}
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0
