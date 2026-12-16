@@ -76,8 +76,13 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
     let window = platform_chrome(builder).build()?;
     #[cfg(target_os = "linux")]
     crate::drop_paths::watch_drags(&window);
+    // The inspector is a second web page with its own WebContent process
+    // (~100+ MB), so it only opens on request. Debug builds can still open
+    // it from the context menu.
     #[cfg(debug_assertions)]
-    window.open_devtools();
+    if std::env::var_os("SSHCLIENT_DEVTOOLS").is_some_and(|v| v == "1") {
+        window.open_devtools();
+    }
     Ok(window)
 }
 
