@@ -77,8 +77,8 @@ mod tests {
     #[test]
     fn leaves_routable_addresses_alone() {
         for host in [
-            "203.0.113.4",
-            "2001:470:811::1",
+            "192.0.2.1",
+            "2001:db8::1",
             "example.com",
             "172.32.0.1",
             "8.8.8.8",
@@ -116,7 +116,7 @@ mod tests {
         assert_eq!(
             describe_connect_error(
                 &unreachable(),
-                "203.0.113.4",
+                "192.0.2.1",
                 true,
                 LocalNetworkStatus::Unknown
             ),
