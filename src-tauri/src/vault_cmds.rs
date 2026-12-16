@@ -19,6 +19,7 @@ pub async fn vault_status(state: State<'_, AppState>) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn vault_setup(
+    app: AppHandle,
     state: State<'_, AppState>,
     master_password: String,
 ) -> Result<Value, String> {
@@ -26,11 +27,12 @@ pub async fn vault_setup(
         ok_reply(vault.setup(&master_password))
     })
     .await?;
-    Ok(unlocked(&state, reply))
+    Ok(unlocked(&app, &state, reply))
 }
 
 #[tauri::command]
 pub async fn vault_unlock(
+    app: AppHandle,
     state: State<'_, AppState>,
     master_password: String,
 ) -> Result<Value, String> {
@@ -38,14 +40,16 @@ pub async fn vault_unlock(
         ok_reply(vault.unlock(&master_password))
     })
     .await?;
-    Ok(unlocked(&state, reply))
+    Ok(unlocked(&app, &state, reply))
 }
 
-/// Starts background sync and offers any held share invite.
-fn unlocked(state: &AppState, reply: Value) -> Value {
+/// Starts background sync, offers any held share invite and starts the
+/// update check.
+fn unlocked(app: &AppHandle, state: &AppState, reply: Value) -> Value {
     if reply.get("error").is_none() {
         state.sync.on_vault_unlocked();
         state.share.on_vault_unlocked();
+        crate::updater::init(app);
     }
     reply
 }

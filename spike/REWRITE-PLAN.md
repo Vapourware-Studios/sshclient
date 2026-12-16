@@ -28,8 +28,8 @@ is. Each phase ends in something testable and does not need the next one.
 | 5 | Local terminal (portable-pty), serial port, dropped paths, shell helpers | `localTerm.js`, `serial.js`, `shell.js`, `localNetwork.js` | done |
 | 6 | Sync, share (WebSocket + AES-GCM frames), feedback prompt, deep links; import from the Electron app | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js`, `feedback.js` | done |
 | 7 | Termius import (the LevelDB + Snappy reader exists since phase 6) | `termiusImport.js` | done |
-| 8 | Updater (`tauri-plugin-updater`) | `updater.js` | next |
-| 9 | Packaging + CI for macOS/Windows/Linux; Linux WebKitGTK mitigations; manual test matrix | electron-builder config | |
+| 8 | Updater (`tauri-plugin-updater`) | `updater.js` | done |
+| 9 | Packaging + CI for macOS/Windows/Linux; Linux WebKitGTK mitigations; manual test matrix | electron-builder config | next |
 | 10 | Security re-audit, parity checklist, remove Electron | — | |
 
 Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
@@ -93,7 +93,7 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
   (the SFTP panes need it). On macOS the paths come from the system drag
   pasteboard. Linux and Windows return none yet (phase 9).
 - Serial: mark and space parity are not supported by the serialport crate.
-- Still rejected until their phase: `update:*`.
+- Every `window.api` channel now has a Rust command.
 
 ## Phase 6 notes (`crates/cloud`, `crates/leveldb`, `src-tauri`)
 
@@ -140,6 +140,57 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
   in a record ends where the bytes end instead of hanging; rows are read in
   key order, so the order no longer depends on which file came first.
 - Not checked against a real Termius install or keychain yet.
+
+## Phase 8 notes (`src-tauri/src/updater`)
+
+- Ports `updater.js` with the same `update:*` commands, replies, events
+  and dialogs, and the same six-hour recheck after unlock.
+- **Self-contained installs** (macOS app, Windows NSIS/MSI, AppImage) use
+  `tauri-plugin-updater`. It reads the static
+  `releases/latest/download/latest.json` (not api.github.com, so no rate
+  limit), downloads the artifact and checks its minisign signature against
+  the public key in `tauri.conf.json` before installing.
+  `requireSignedVersion` is on: the signature must name the version the
+  manifest announces, so a tampered manifest cannot pass off an older
+  build. Release notes and dates in Settings come from `latest.json`.
+  On Windows the downloaded update installs on restart or at the next quit.
+- **Package-manager installs** stay with their package manager, as before:
+  Homebrew (Caskroom read first, `brew upgrade` in the background, terminal
+  fallback), the project's apt/dnf/zypper/pacman repositories, AUR helpers,
+  and deb/rpm/pacman ownership of the binary. The plugin never installs
+  over files a package manager owns.
+- **Downloaded deb/rpm/pacman packages** keep the terminal hand-off
+  (`sudo apt-get install -- <file>` and friends, which resolve
+  dependencies). The plugin's own deb/rpm install was checked: it does
+  verify the signature first, but then runs `dpkg -i`/`rpm -U` (no
+  dependency resolution) through `pkexec`, a zenity/kdialog password piped
+  to `sudo -S`, or plain `sudo`. So the plugin only downloads and verifies:
+  the package comes from the `linux-<arch>-deb`/`-rpm`/`-pacman` entry of
+  `latest.json`, is checked against its minisign signature, and only then
+  is the install command offered. The old SHA256SUMS check is gone.
+- Channel `installer` replaces Electron's `electron` (same label); the
+  renderer does not read the value.
+- **Signing.** `bundle.createUpdaterArtifacts` is on, so `tauri build`
+  signs each updater artifact when `TAURI_SIGNING_PRIVATE_KEY` (and an
+  empty `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) are set. The secret signing
+  key lives outside the repo at `~/.tauri/sshclient-updater.key` (no password,
+  mode 600) and goes into CI as a secret in phase 9. Back it up somewhere
+  safe and offline: **if it is lost, every installed copy is stranded**,
+  because nothing signed with another key will be accepted. Rotating the
+  key means shipping one release signed with the old key that carries the
+  new public key. A test checks the configured public key against a
+  fixture signed with the secret key.
+- Phase 9 has to publish `latest.json` (from the bundler's `.sig` files)
+  with every release, including the `linux-<arch>-deb`/`-rpm` entries for
+  the package flow; no CI publishes releases yet.
+- macOS builds are ad-hoc signed until a Developer ID exists (phase 9), so
+  an update can look like a new app to macOS and ask again for Local
+  Network and Keychain access.
+- Electron users do not reach the Tauri build by themselves: one last
+  Electron release has to point them at it.
+- Not verified: a real update end to end (there is no signed Tauri release
+  to update from), the deb/rpm/pacman flows on a real distro, Windows
+  install on quit, and the restart prompts in the built app.
 
 ## Risks
 

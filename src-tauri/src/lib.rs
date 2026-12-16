@@ -23,6 +23,7 @@ mod ssh_events;
 mod state;
 mod term_buffer;
 mod termius_cmds;
+mod updater;
 mod vault_cmds;
 mod window;
 
@@ -54,7 +55,9 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(window::WindowState::default())
+        .manage(updater::UpdaterState::default())
         .invoke_handler(tauri::generate_handler![
             commands::ping,
             commands::app_info,
@@ -147,6 +150,9 @@ pub fn run() {
             feedback::feedback_submit,
             feedback::feedback_opt_out,
             termius_cmds::termius_preview,
+            updater::update_check,
+            updater::update_install,
+            updater::update_open_release_page,
         ])
         .on_window_event(on_window_event)
         .setup(|app| {
@@ -375,11 +381,8 @@ fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::WindowE
 fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
     match event {
         RunEvent::Exit => {
-            if let Some(state) = app.try_state::<AppState>() {
-                state.prompts.settle_all();
-                state.share.shutdown("quit");
-                state::lock_vault(&state.vault).lock();
-            }
+            release_on_exit(app);
+            updater::install_pending_on_exit(app);
         }
         // Closing the last window quits on Windows and Linux; on macOS the
         // app stays in the Dock until it is quit for real.
@@ -393,6 +396,15 @@ fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
             ..
         } => reopen_main(app),
         _ => {}
+    }
+}
+
+/// What quitting must do first: settle prompts, end shares, lock the vault.
+pub(crate) fn release_on_exit<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.prompts.settle_all();
+        state.share.shutdown("quit");
+        state::lock_vault(&state.vault).lock();
     }
 }
 

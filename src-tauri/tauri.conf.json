@@ -29,7 +29,8 @@
     "longDescription": "An SSH and SFTP client with a tabbed terminal, saved hosts and an encrypted vault.",
     "icon": [
       "../build/icon.png"
-    ]
+    ],
+    "createUpdaterArtifacts": true
   },
   "plugins": {
     "deep-link": {
@@ -38,6 +39,13 @@
           "sshclient"
         ]
       }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJDODkzMEE5OENGQ0NGNUIKUldSYnoveU1xVENKTEZGMVhXbEdndE5RRk9TSnpEbU9wL1VWcWYzSGZlQVRoeHRqVE5BWFJGdEgK",
+      "endpoints": [
+        "https://github.com/Vapourware-Studios/sshclient/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true
     }
   }
 }
