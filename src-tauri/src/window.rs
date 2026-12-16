@@ -95,7 +95,9 @@ pub fn set_dock_icon() {
     use objc2_app_kit::{NSApplication, NSImage};
     use objc2_foundation::NSData;
 
-    const ICON: &[u8] = include_bytes!("../../build/icon.png");
+    // 512 px covers the largest Dock tile at 2x. The decoded image stays in
+    // memory: the 1280 px build/icon.png cost ~50 MB, this one ~8 MB.
+    const ICON: &[u8] = include_bytes!("../icons/icon.png");
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
