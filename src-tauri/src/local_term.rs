@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, State};
 
-use crate::ssh_events::{emit, session_payload};
+use crate::ssh_events::session_payload;
 
 /// Where a terminal's events go: the window in the app, a list in tests.
 pub type Sink = Arc<dyn Fn(&str, Value) + Send + Sync>;
@@ -234,7 +234,7 @@ pub fn local_connect(
     state: State<'_, AppState>,
     config: Option<LocalConfig>,
 ) -> Value {
-    let sink: Sink = Arc::new(move |event, payload| emit(&app, event, payload));
+    let sink = crate::cloud_cmds::share_sink(app, state.share.clone());
     match state.local.connect(sink, config.unwrap_or_default()) {
         Ok(session_id) => json!({ "sessionId": session_id }),
         Err(err) => error_reply(err),
@@ -248,6 +248,9 @@ pub fn local_write(state: State<'_, AppState>, session_id: String, data: String)
 
 #[tauri::command]
 pub fn local_resize(state: State<'_, AppState>, session_id: String, cols: u16, rows: u16) {
+    state
+        .share
+        .publish_size(&session_id, u32::from(cols), u32::from(rows));
     state.local.resize(&session_id, cols, rows);
 }
 

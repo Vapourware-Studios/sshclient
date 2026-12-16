@@ -1,0 +1,10 @@
+[package]
+name = "leveldb"
+version = "0.1.0"
+description = "Read-only LevelDB reader for sshclient imports: the Rust port of src/main/leveldbReader.js"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+snap = "1"

@@ -138,6 +138,7 @@ pub async fn ssh_resize(
     cols: u32,
     rows: u32,
 ) -> Result<(), String> {
+    state.share.publish_size(&session_id, cols, rows);
     state.ssh.resize(&session_id, cols, rows).await;
     Ok(())
 }

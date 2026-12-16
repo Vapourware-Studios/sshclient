@@ -14,6 +14,7 @@ use ssh_core::events::{
 use ssh_core::net_hint::LocalNetworkStatus;
 use tauri::{AppHandle, Emitter};
 
+use crate::feedback::{self, FeedbackPrompt};
 use crate::prompts::Prompts;
 use crate::state::{SharedVault, lock_vault, with_vault};
 use crate::vault_cmds::update_host_and_notify;
@@ -40,6 +41,15 @@ pub struct AppEvents {
     pub vault: SharedVault,
     pub prompts: Arc<Prompts>,
     pub local_network: Arc<AtomicU8>,
+    pub share: cloud::ShareService,
+    pub feedback: Arc<FeedbackPrompt>,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }
 
 impl SessionEvents for AppEvents {
@@ -61,6 +71,7 @@ impl SessionEvents for AppEvents {
 
     fn ready(&self, session: &str) {
         emit(&self.app, "ssh:ready", session_payload(session, json!({})));
+        feedback::prompt(&self.app, self.feedback.record_connection(now_ms()));
     }
 
     fn data(&self, session: &str, text: &str, seq: u64) {
@@ -69,10 +80,13 @@ impl SessionEvents for AppEvents {
             "ssh:data",
             session_payload(session, json!({ "data": text, "seq": seq })),
         );
+        self.share.publish_output(session, text);
     }
 
     fn closed(&self, session: &str, info: CloseInfo) {
         self.prompts.settle(session);
+        // Viewers first: they are the ones waiting on the network.
+        self.share.on_session_closed(session);
         emit(&self.app, "ssh:closed", session_payload(session, info));
     }
 

@@ -27,6 +27,17 @@
     "category": "DeveloperTool",
     "shortDescription": "SSH + SFTP client",
     "longDescription": "An SSH and SFTP client with a tabbed terminal, saved hosts and an encrypted vault.",
-    "icon": ["../build/icon.png"]
+    "icon": [
+      "../build/icon.png"
+    ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "sshclient"
+        ]
+      }
+    }
   }
 }

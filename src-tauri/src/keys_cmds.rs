@@ -91,12 +91,11 @@ pub async fn keys_generate(
         .await
         .map_err(|err| err.to_string())?;
     match generated {
-        Ok(key) => {
-            with_vault(&state.vault, move |vault| {
-                reply("keys", vault.save_key(&key))
-            })
-            .await
-        }
+        Ok(key) => with_vault(&state.vault, move |vault| {
+            reply("keys", vault.save_key(&key))
+        })
+        .await
+        .map(|reply| state.changed(reply)),
         Err(err) => Ok(error_reply(err)),
     }
 }
@@ -104,12 +103,11 @@ pub async fn keys_generate(
 #[tauri::command]
 pub async fn keys_import(state: State<'_, AppState>, spec: ImportSpec) -> Result<Value, String> {
     match import(&spec) {
-        Ok(key) => {
-            with_vault(&state.vault, move |vault| {
-                reply("keys", vault.save_key(&key))
-            })
-            .await
-        }
+        Ok(key) => with_vault(&state.vault, move |vault| {
+            reply("keys", vault.save_key(&key))
+        })
+        .await
+        .map(|reply| state.changed(reply)),
         Err(err) => Ok(error_reply(err)),
     }
 }
@@ -120,6 +118,7 @@ pub async fn keys_delete(state: State<'_, AppState>, id: String) -> Result<Value
         reply("keys", vault.delete_key(&id))
     })
     .await
+    .map(|reply| state.changed(reply))
 }
 
 #[tauri::command]
@@ -132,6 +131,7 @@ pub async fn keys_set_color(
         reply("keys", vault.set_key_color(&id, color.as_ref()))
     })
     .await
+    .map(|reply| state.changed(reply))
 }
 
 #[tauri::command]

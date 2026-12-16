@@ -162,7 +162,7 @@ impl Vault {
         Ok(Self { conn, key: None })
     }
 
-    pub(crate) fn get_meta(&self, key: &str) -> Result<Option<String>> {
+    pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
             .query_row("SELECT value FROM vault_meta WHERE key = ?", [key], |row| {
@@ -171,13 +171,22 @@ impl Vault {
             .optional()?)
     }
 
-    pub(crate) fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO vault_meta (key, value) VALUES (?, ?)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![key, value],
         )?;
         Ok(())
+    }
+
+    /// SQLite's own consistency check, for a vault file copied from
+    /// elsewhere before it replaces this one.
+    pub fn quick_check(&self) -> Result<bool> {
+        let verdict: String = self
+            .conn
+            .query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+        Ok(verdict == "ok")
     }
 
     pub fn exists(&self) -> Result<bool> {

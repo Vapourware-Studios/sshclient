@@ -12,7 +12,7 @@ use serialport::{DataBits, Parity, SerialPort, SerialPortType, StopBits};
 use tauri::{AppHandle, State};
 
 use crate::local_term::Sink;
-use crate::ssh_events::{emit, session_payload};
+use crate::ssh_events::session_payload;
 use crate::state::{AppState, error_reply};
 use crate::term_buffer::TermBuffer;
 
@@ -258,10 +258,6 @@ fn pump(
     None
 }
 
-fn app_sink(app: AppHandle) -> Sink {
-    Arc::new(move |event, payload| emit(&app, event, payload))
-}
-
 #[tauri::command]
 pub async fn serial_list() -> Result<Value, String> {
     let ports = tauri::async_runtime::spawn_blocking(serialport::available_ports)
@@ -280,10 +276,10 @@ pub async fn serial_connect(
     config: SerialConfig,
 ) -> Result<Value, String> {
     let serial = state.serial.clone();
-    let opened =
-        tauri::async_runtime::spawn_blocking(move || serial.connect(app_sink(app), config))
-            .await
-            .map_err(|e| e.to_string())?;
+    let sink = crate::cloud_cmds::share_sink(app, state.share.clone());
+    let opened = tauri::async_runtime::spawn_blocking(move || serial.connect(sink, config))
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(match opened {
         Ok(session_id) => json!({ "sessionId": session_id }),
         Err(err) => error_reply(err),

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 use ssh_core::SshManager;
 use ssh_core::paths::{assert_safe_sftp_name, join_remote_path, resolve_local_child};
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::dialogs;
 use crate::ssh_events::emit;
@@ -77,7 +77,19 @@ where
     reporter.send(json!({ "transferred": 0, "total": 0 }));
     tauri::async_runtime::spawn(async move {
         match work(reporter.clone()).await {
-            Ok(()) => reporter.send(json!({ "done": true })),
+            Ok(()) => {
+                reporter.send(json!({ "done": true }));
+                if let Some(state) = reporter.app.try_state::<crate::state::AppState>() {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+                        .unwrap_or(0);
+                    crate::feedback::prompt(
+                        &reporter.app,
+                        state.feedback.record_sftp_transfer(now),
+                    );
+                }
+            }
             Err(err) => reporter.send(json!({ "error": err.to_string() })),
         }
     });

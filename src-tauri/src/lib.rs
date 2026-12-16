@@ -2,11 +2,14 @@
 //! the main window, and registers the commands the `window.api` bridge
 //! (`src/renderer/lib/tauri-bridge.mjs`) calls.
 
+mod cloud_cmds;
 mod commands;
 mod data_dir;
 mod dialogs;
 mod drop_paths;
+mod electron_import;
 mod env;
+mod feedback;
 mod fs_cmds;
 mod keys_cmds;
 mod local_network;
@@ -22,18 +25,33 @@ mod term_buffer;
 mod vault_cmds;
 mod window;
 
+use std::path::PathBuf;
 use std::sync::atomic::AtomicU8;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ssh_core::SshManager;
 use tauri::{App, AppHandle, Manager, RunEvent, Runtime};
+use tauri_plugin_deep_link::DeepLinkExt;
 
+use crate::electron_import::Plan;
+use crate::feedback::{FeedbackPrompt, FeedbackState};
 use crate::prompts::Prompts;
 use crate::ssh_events::{AppEvents, VaultKnownHosts};
 use crate::state::AppState;
 
+/// Startup feedback prompts wait for the window to settle first.
+const STARTUP_PROMPT_DELAY: Duration = Duration::from_secs(5);
+
 pub fn run() {
     let app = tauri::Builder::default()
+        // First, so a second launch hands its link here and exits. With
+        // the deep-link feature the link arrives through on_open_url.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            focus_main(app);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(window::WindowState::default())
         .invoke_handler(tauri::generate_handler![
@@ -105,11 +123,38 @@ pub fn run() {
             serial::serial_disconnect,
             serial::serial_attach,
             drop_paths::drop_paths,
+            cloud_cmds::account_status,
+            cloud_cmds::account_sign_in,
+            cloud_cmds::account_complete_crypto,
+            cloud_cmds::account_sign_out,
+            cloud_cmds::account_sync_now,
+            cloud_cmds::account_set_urls,
+            cloud_cmds::share_start,
+            cloud_cmds::share_stop,
+            cloud_cmds::share_list,
+            cloud_cmds::share_grant,
+            cloud_cmds::share_revoke,
+            cloud_cmds::share_kick,
+            cloud_cmds::share_check_invite,
+            cloud_cmds::share_accept_invite,
+            cloud_cmds::share_decline_invite,
+            cloud_cmds::share_leave,
+            cloud_cmds::share_attach,
+            cloud_cmds::share_request_control,
+            cloud_cmds::share_release_control,
+            cloud_cmds::share_input,
+            feedback::feedback_submit,
+            feedback::feedback_opt_out,
         ])
         .on_window_event(on_window_event)
         .setup(|app| {
-            init_state(app)?;
+            let plan = init_state(app)?;
             window::create_main(app.handle())?;
+            listen_for_links(app.handle());
+            schedule_startup_prompt(app.handle());
+            if let Plan::Ask(source) = plan {
+                offer_electron_import(app.handle(), source);
+            }
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -123,9 +168,24 @@ pub fn run() {
     }
 }
 
-fn init_state(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
+fn init_state(app: &mut App) -> Result<Plan, Box<dyn std::error::Error>> {
     let dir = data_dir::resolve(app.handle())?;
+    let config_dir = app.path().config_dir().ok();
+    let plan = electron_import::plan(&dir, config_dir.as_deref());
+    if let Plan::Import(source) = &plan
+        && let Err(err) = electron_import::import_now(source, &dir)
+    {
+        eprintln!("[import] the previous version's data was not imported: {err}");
+    }
     let vault = Arc::new(Mutex::new(vault::Vault::open(&dir)?));
+    let transport = cloud_cmds::http_transport()?;
+    let (sync, share) = cloud_cmds::build(app.handle(), vault.clone(), transport.clone());
+    let feedback = Arc::new(FeedbackPrompt::load(&dir));
+    record_panics(feedback.clone());
+    app.manage(FeedbackState {
+        prompt: feedback.clone(),
+        transport,
+    });
     let prompts = Arc::new(Prompts::default());
     let local_network = Arc::new(AtomicU8::new(0));
     local_network::start_probe(local_network.clone());
@@ -135,6 +195,8 @@ fn init_state(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         vault: vault.clone(),
         prompts: prompts.clone(),
         local_network,
+        share: share.clone(),
+        feedback: feedback.clone(),
     });
     let ssh = SshManager::new(events, Arc::new(VaultKnownHosts(vault.clone())));
     app.manage(AppState {
@@ -143,8 +205,159 @@ fn init_state(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         prompts,
         local: local_term::LocalTerms::default(),
         serial: serial::SerialSessions::default(),
+        sync,
+        share,
+        feedback,
+        data_dir: dir,
     });
-    Ok(())
+    Ok(match plan {
+        Plan::Ask(source) => Plan::Ask(source),
+        _ => Plan::Nothing,
+    })
+}
+
+/// A crash marker for the next launch to ask about: there is no time to
+/// show anything from inside a panic.
+fn record_panics(feedback: Arc<FeedbackPrompt>) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        feedback.record_crash();
+        previous(info);
+    }));
+}
+
+fn schedule_startup_prompt<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(STARTUP_PROMPT_DELAY).await;
+        let Some(state) = app.try_state::<AppState>() else {
+            return;
+        };
+        let version = app.package_info().version.to_string();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+        feedback::prompt(&app, state.feedback.check_startup(&version, now));
+    });
+}
+
+/// `sshclient://` links: sign-in coming back from the browser, and share
+/// invites. Also the link this launch was started with.
+fn listen_for_links<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    if let Err(err) = app.deep_link().register_all() {
+        eprintln!("[links] could not register sshclient:// links: {err}");
+    }
+    let handle = app.clone();
+    app.deep_link().on_open_url(move |event| {
+        for url in event.urls() {
+            cloud_cmds::route_deep_link(&handle, url.as_str());
+        }
+    });
+    if let Ok(Some(urls)) = app.deep_link().get_current() {
+        for url in urls {
+            cloud_cmds::route_deep_link(app, url.as_str());
+        }
+    }
+}
+
+fn focus_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(main) = app.get_webview_window(window::MAIN_LABEL) {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+}
+
+/// This build already has a vault and the Electron build's was found: ask
+/// once whether to bring it over.
+fn offer_electron_import<R: Runtime>(app: &AppHandle<R>, source: PathBuf) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let handle = app.clone();
+    app.dialog()
+        .message(
+            "Your hosts, keys, snippets and settings from the previous version of \
+             SSH Client can be brought into this one.\n\n\
+             This replaces the vault in this version; the current one is kept as a \
+             backup file. The previous version's data is not changed.",
+        )
+        .title("Import from the previous version?")
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Import".into(),
+            "Don't Import".into(),
+        ))
+        .show(move |accepted| {
+            let Some(state) = handle.try_state::<AppState>() else {
+                return;
+            };
+            if !accepted {
+                electron_import::decline(&state.data_dir, &source);
+                return;
+            }
+            let app = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || import_into_running(&app, &source));
+        });
+}
+
+/// Swaps the vault file under the running app: the old connection is
+/// closed first, the imported file opened in its place, and the window
+/// reloaded so the renderer starts over from the unlock screen.
+fn import_into_running<R: Runtime>(app: &AppHandle<R>, source: &std::path::Path) {
+    let state = app.state::<AppState>();
+    let staging = match electron_import::stage(source, &state.data_dir) {
+        Ok(staging) => staging,
+        Err(err) => return show_import_error(app, &err),
+    };
+    state.sync.on_vault_locked();
+    state.share.on_vault_locked();
+    let outcome = swap_vault(&state, &staging, source);
+    // The vault is locked now whatever happened: the page starts over.
+    if let Some(main) = app.get_webview_window(window::MAIN_LABEL) {
+        let settings = outcome
+            .is_ok()
+            .then(|| electron_import::settings_script(&state.data_dir))
+            .flatten()
+            .unwrap_or_default();
+        let _ = main.eval(format!("{settings} location.reload();"));
+    }
+    if let Err(err) = outcome {
+        show_import_error(app, &err);
+    }
+}
+
+/// Closes the open vault, commits the import and reopens whatever vault is
+/// then in place (the imported one, or the old one if the commit rolled back).
+fn swap_vault(
+    state: &AppState,
+    staging: &std::path::Path,
+    source: &std::path::Path,
+) -> Result<(), String> {
+    let mut vault = state::lock_vault(&state.vault);
+    let placeholder = match vault::Vault::open_in_memory() {
+        Ok(placeholder) => placeholder,
+        Err(err) => {
+            vault.lock();
+            return Err(err.to_string());
+        }
+    };
+    *vault = placeholder;
+    let committed = electron_import::commit(staging, &state.data_dir, source);
+    let reopened = vault::Vault::open(&state.data_dir).map_err(|e| e.to_string());
+    match reopened {
+        Ok(reopened) => *vault = reopened,
+        Err(err) => return committed.and(Err(err)),
+    }
+    committed
+}
+
+fn show_import_error<R: Runtime>(app: &AppHandle<R>, err: &str) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    app.dialog()
+        .message(format!("The import did not complete: {err}"))
+        .kind(MessageDialogKind::Error)
+        .show(|_| {});
 }
 
 fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::WindowEvent) {
@@ -162,6 +375,7 @@ fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
         RunEvent::Exit => {
             if let Some(state) = app.try_state::<AppState>() {
                 state.prompts.settle_all();
+                state.share.shutdown("quit");
                 state::lock_vault(&state.vault).lock();
             }
         }

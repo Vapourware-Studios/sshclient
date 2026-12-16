@@ -26,9 +26,9 @@ is. Each phase ends in something testable and does not need the next one.
 | 3 | `vault` crate: scrypt + AES-256-GCM, same file format; known hosts, keys store | `vault.js` | done |
 | 4 | Wire `ssh-core` to `ssh:*`, `sftp:*`, `keys:*` channels; host-key and password prompts over events | IPC handlers in `main.js` | done |
 | 5 | Local terminal (portable-pty), serial port, dropped paths, shell helpers | `localTerm.js`, `serial.js`, `shell.js`, `localNetwork.js` | done |
-| 6 | Sync, share (WebSocket + NaCl), feedback prompt | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js` | next |
-| 7 | Termius import (LevelDB + Snappy reader) | `termiusImport.js`, `leveldbReader.js` | |
-| 8 | Updater (`tauri-plugin-updater`); one bridge Electron release that migrates the data dir | `updater.js` | |
+| 6 | Sync, share (WebSocket + AES-GCM frames), feedback prompt, deep links; import from the Electron app | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js`, `feedback.js` | done |
+| 7 | Termius import (the LevelDB + Snappy reader exists since phase 6) | `termiusImport.js` | next |
+| 8 | Updater (`tauri-plugin-updater`) | `updater.js` | |
 | 9 | Packaging + CI for macOS/Windows/Linux; Linux WebKitGTK mitigations; manual test matrix | electron-builder config | |
 | 10 | Security re-audit, parity checklist, remove Electron | — | |
 
@@ -78,7 +78,7 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
 - The Tauri build keeps its own data folder (the app data dir for
   `net.vapourware-studios.sshclient`), so it cannot damage the Electron
   vault. `SSHCLIENT_DATA_DIR` points it at another folder, such as a copy.
-  Phase 8 moves the data across.
+  Phase 6 adds the import from the Electron folder.
 - All `vault:*`, `hosts:*`, `keys:*`, `knownHosts:*`, `snippets:*`,
   `history:*`, `ssh:*`, `sftp:*`, `fs:*`, `dialog:*`, `theme:*`,
   `local:*` and `serial:*` channels are ported, with the Electron reply
@@ -93,14 +93,43 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
   (the SFTP panes need it). On macOS the paths come from the system drag
   pasteboard. Linux and Windows return none yet (phase 9).
 - Serial: mark and space parity are not supported by the serialport crate.
-- Still rejected until their phase: `share:*`, `account:*`, `feedback:*`,
-  `update:*`, `termius:preview`.
+- Still rejected until their phase: `update:*`, `termius:preview`.
+
+## Phase 6 notes (`crates/cloud`, `crates/leveldb`, `src-tauri`)
+
+- `crates/cloud` ports `sync.js` (PKCE sign-in, key bootstrap, pull/push,
+  password-change re-wrap) and `share.js`/`shareFrame.js` (owner and viewer,
+  same frame format, reconnects, invites held until unlock). Records use the
+  same canonical JSON, hashes and AAD as the JS; a test runs the real
+  `sync.js` under Node against the Rust side.
+- `share_flow` tests run a real WebSocket relay on 127.0.0.1 that
+  misbehaves on purpose (grants control the owner never gave).
+- Changing the master password re-wraps the sync key on the server before
+  the vault commits, as before.
+- Feedback prompt and form are ported (`feedback.rs`), with the same
+  `feedback-state.json`.
+- Single instance and `sshclient://` deep links (`signed-in`, `join`) use
+  the Tauri plugins. On macOS the scheme is only registered by a bundled
+  app, so deep links need `npm run build:tauri`, not `dev:tauri`.
+- **Import from Electron** (`electron_import.rs`): finds the old data folder
+  (`SSH Client` or `sshclient` under the config dir, or
+  `SSHCLIENT_ELECTRON_DATA_DIR`), copies `vault.sqlite` (with its WAL) into
+  a staging folder, checks it, then moves it in. The Electron files are only
+  read. With no Tauri vault yet it imports silently on first start;
+  otherwise it asks once, and the vault it replaces is kept as
+  `vault.sqlite.before-electron-import-<time>`. A failed swap puts the old
+  vault back. Theme, glass, privacy and view settings come from the
+  Electron `Local Storage` LevelDB and are applied once in the webview.
+  `SSHCLIENT_ELECTRON_IMPORT=off` skips it, `=ask` always asks.
+- The imported vault carries the Electron device's sync link, so both
+  builds sync as the same device until one signs out.
 
 ## Risks
 
 - **Linux webview** (WebKitGTK): NVIDIA blank windows, `backdrop-filter`
   under the DMABUF workaround, resize stutter. Mitigations in
   `spike/README.md`; Tauri 3 CEF runtime is the fallback.
-- **Data migration**: phase 8 bridge release must run before users switch.
+- **Data migration**: covered by the phase 6 import; the Ask dialog path
+  is untested in the built app.
 - **Windows agent/Pageant**: implemented, untested until a Windows CI
   runner exists (phase 9).

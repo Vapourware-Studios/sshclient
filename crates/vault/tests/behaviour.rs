@@ -258,3 +258,93 @@ fn known_hosts_keep_first_seen_on_change() {
         1
     );
 }
+
+#[test]
+fn sync_enumerate_lists_every_synced_record_with_timestamps() {
+    let vault = unlocked();
+    vault.save_host(&demo_host()).unwrap();
+    vault
+        .save_snippet(&json!({ "name": "up", "command": "uptime" }))
+        .unwrap();
+    vault
+        .trust_host_key("example.com", 22, "SHA256:abc")
+        .unwrap();
+    vault
+        .save_session_history(&json!({ "hostLabel": "demo", "data": "x" }))
+        .unwrap();
+
+    let items = vault.sync_enumerate().unwrap();
+    let kinds: Vec<&str> = items.iter().map(|i| i.kind.as_str()).collect();
+    assert_eq!(kinds, ["host", "snippet", "known_host"]);
+
+    let host = &items[0].payload;
+    assert_eq!(host["password"], "pw");
+    assert!(host["createdAt"].is_i64() && host["updatedAt"].is_i64());
+
+    let known = &items[2];
+    assert_eq!(known.id, vault::known_host_sync_id("example.com", 22));
+    assert_eq!(known.id.len(), 32);
+    assert_eq!(known.payload["fingerprint"], "SHA256:abc");
+}
+
+#[test]
+fn sync_apply_upserts_under_the_remote_id_and_delete_removes_it() {
+    let vault = unlocked();
+    let payload = json!({
+        "host": "example.com", "port": 22, "username": "demo",
+        "createdAt": 1000, "updatedAt": 2000
+    });
+    vault.sync_apply("host", "remote-1", &payload).unwrap();
+    let items = vault.sync_enumerate().unwrap();
+    assert_eq!(items[0].id, "remote-1");
+    assert_eq!(items[0].payload, payload);
+
+    vault
+        .sync_apply(
+            "known_host",
+            "ignored",
+            &json!({ "host": "example.com", "port": 22, "fingerprint": "fp", "firstSeen": 5 }),
+        )
+        .unwrap();
+    assert_eq!(vault.list_known_hosts().unwrap()[0].first_seen, 5);
+
+    vault.sync_delete_local("host", "remote-1").unwrap();
+    let id = vault::known_host_sync_id("example.com", 22);
+    vault.sync_delete_local("known_host", &id).unwrap();
+    assert!(vault.sync_enumerate().unwrap().is_empty());
+
+    assert_eq!(
+        message(vault.sync_apply("bogus", "x", &json!({})).unwrap_err()),
+        "Unknown sync record type: bogus"
+    );
+}
+
+#[test]
+fn sync_state_round_trips() {
+    let vault = unlocked();
+    vault.sync_state_set("host", "a", "h1", 3).unwrap();
+    vault.sync_state_set("host", "a", "h2", 4).unwrap();
+    vault.sync_state_set("key", "b", "h3", 5).unwrap();
+    let state = vault.sync_state_all().unwrap();
+    assert_eq!(state.len(), 2);
+    assert!(
+        state
+            .iter()
+            .any(|s| s.id == "a" && s.payload_hash == "h2" && s.server_version == 4)
+    );
+    vault.sync_state_delete("host", "a").unwrap();
+    assert_eq!(vault.sync_state_all().unwrap().len(), 1);
+    vault.sync_state_clear().unwrap();
+    assert!(vault.sync_state_all().unwrap().is_empty());
+}
+
+#[test]
+fn wrapped_values_open_with_a_key_derived_from_the_salt() {
+    let vault = unlocked();
+    let sealed = vault.wrap_with_vault_key(&json!({ "dek": "abc" })).unwrap();
+    let salt = vault.salt_bytes().unwrap().unwrap();
+    let key = vault::derive_key(PASSWORD, &salt).unwrap();
+    assert_eq!(vault::unwrap_with_key(&key, &sealed).unwrap()["dek"], "abc");
+    let other = vault::derive_key("wrong password!", &salt).unwrap();
+    assert!(vault::unwrap_with_key(&other, &sealed).is_err());
+}

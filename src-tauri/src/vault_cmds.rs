@@ -22,10 +22,11 @@ pub async fn vault_setup(
     state: State<'_, AppState>,
     master_password: String,
 ) -> Result<Value, String> {
-    with_vault(&state.vault, move |vault| {
+    let reply = with_vault(&state.vault, move |vault| {
         ok_reply(vault.setup(&master_password))
     })
-    .await
+    .await?;
+    Ok(unlocked(&state, reply))
 }
 
 #[tauri::command]
@@ -33,16 +34,28 @@ pub async fn vault_unlock(
     state: State<'_, AppState>,
     master_password: String,
 ) -> Result<Value, String> {
-    with_vault(&state.vault, move |vault| {
+    let reply = with_vault(&state.vault, move |vault| {
         ok_reply(vault.unlock(&master_password))
     })
-    .await
+    .await?;
+    Ok(unlocked(&state, reply))
 }
 
-/// Electron also stopped terminal shares here; until sharing is ported,
-/// locking only drops the key.
+/// Starts background sync and offers any held share invite.
+fn unlocked(state: &AppState, reply: Value) -> Value {
+    if reply.get("error").is_none() {
+        state.sync.on_vault_unlocked();
+        state.share.on_vault_unlocked();
+    }
+    reply
+}
+
+/// Locking up locks others out too: shares end here, or they would keep
+/// streaming to people the user just walked away from.
 #[tauri::command]
 pub async fn vault_lock(state: State<'_, AppState>) -> Result<Value, String> {
+    state.sync.on_vault_locked();
+    state.share.on_vault_locked();
     with_vault(&state.vault, |vault| {
         vault.lock();
         json!({ "ok": true })
@@ -56,10 +69,17 @@ pub async fn vault_change_password(
     current_password: String,
     new_password: String,
 ) -> Result<Value, String> {
-    with_vault(&state.vault, move |vault| {
-        ok_reply(vault.change_password(&current_password, &new_password))
-    })
-    .await
+    // Re-wraps the sync key on the server first when an account is linked.
+    Ok(
+        match state
+            .sync
+            .change_master_password(current_password, new_password)
+            .await
+        {
+            Ok(()) => json!({ "ok": true }),
+            Err(err) => error_reply(err),
+        },
+    )
 }
 
 fn ok_reply(result: vault::Result<()>) -> Value {
@@ -80,6 +100,7 @@ pub async fn hosts_save(state: State<'_, AppState>, host: Value) -> Result<Value
         reply("hosts", vault.save_host(&host))
     })
     .await
+    .map(|reply| state.changed(reply))
 }
 
 #[tauri::command]
@@ -88,6 +109,7 @@ pub async fn hosts_duplicate(state: State<'_, AppState>, id: String) -> Result<V
         reply("hosts", vault.duplicate_host(&id))
     })
     .await
+    .map(|reply| state.changed(reply))
 }
 
 #[tauri::command]
@@ -96,6 +118,7 @@ pub async fn hosts_delete(state: State<'_, AppState>, id: String) -> Result<Valu
         reply("hosts", vault.delete_host(&id))
     })
     .await
+    .map(|reply| state.changed(reply))
 }
 
 /// Saves `host` and tells the renderer the list changed. Used when a
@@ -151,6 +174,7 @@ pub async fn snippets_save(state: State<'_, AppState>, snippet: Value) -> Result
         reply("snippets", vault.save_snippet(&snippet))
     })
     .await
+    .map(|reply| state.changed(reply))
 }
 
 #[tauri::command]
@@ -159,6 +183,7 @@ pub async fn snippets_delete(state: State<'_, AppState>, id: String) -> Result<V
         reply("snippets", vault.delete_snippet(&id))
     })
     .await
+    .map(|reply| state.changed(reply))
 }
 
 #[tauri::command]
@@ -175,4 +200,5 @@ pub async fn history_delete(state: State<'_, AppState>, id: String) -> Result<Va
         reply("history", vault.delete_session_history(&id))
     })
     .await
+    .map(|reply| state.changed(reply))
 }

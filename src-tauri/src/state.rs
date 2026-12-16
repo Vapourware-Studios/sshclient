@@ -1,12 +1,15 @@
 //! What every command shares: the vault, the SSH manager, pending prompts
 //! and the local and serial terminals.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use cloud::{ShareService, SyncService};
 use serde_json::{Value, json};
 use ssh_core::SshManager;
 use vault::Vault;
 
+use crate::feedback::FeedbackPrompt;
 use crate::local_term::LocalTerms;
 use crate::prompts::Prompts;
 use crate::serial::SerialSessions;
@@ -19,6 +22,21 @@ pub struct AppState {
     pub prompts: Arc<Prompts>,
     pub local: LocalTerms,
     pub serial: SerialSessions,
+    pub sync: SyncService,
+    pub share: ShareService,
+    pub feedback: Arc<FeedbackPrompt>,
+    pub data_dir: PathBuf,
+}
+
+impl AppState {
+    /// Passes a mutation's reply through, scheduling a sync when it worked,
+    /// as main.js did after every change to synced records.
+    pub fn changed(&self, reply: Value) -> Value {
+        if reply.get("error").is_none() {
+            self.sync.schedule_sync();
+        }
+        reply
+    }
 }
 
 pub fn lock_vault(vault: &SharedVault) -> MutexGuard<'_, Vault> {

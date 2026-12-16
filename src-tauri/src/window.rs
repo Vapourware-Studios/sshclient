@@ -54,16 +54,24 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
     };
     let allowed = nav_guard::allowed_origins(dev_url.as_ref());
 
-    let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
-        .title(TITLE)
-        .inner_size(SIZE.0, SIZE.1)
-        .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
-        .initialization_script(env::init_script(&env::current()))
-        .on_navigation(move |url| nav_guard::is_allowed(url, &allowed))
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        // Keep the webview's own drag and drop: the SFTP panes drag entries
-        // between each other, and Tauri's handler would swallow every drag.
-        .disable_drag_drop_handler();
+    let mut builder =
+        WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
+            .title(TITLE)
+            .inner_size(SIZE.0, SIZE.1)
+            .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
+            .initialization_script(env::init_script(&env::current()))
+            .on_navigation(move |url| nav_guard::is_allowed(url, &allowed))
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            // Keep the webview's own drag and drop: the SFTP panes drag entries
+            // between each other, and Tauri's handler would swallow every drag.
+            .disable_drag_drop_handler();
+    // Settings brought over from the Electron build, applied once.
+    let imported = app
+        .try_state::<crate::state::AppState>()
+        .and_then(|state| crate::electron_import::settings_script(&state.data_dir));
+    if let Some(script) = imported {
+        builder = builder.initialization_script(script);
+    }
 
     let window = platform_chrome(builder).build()?;
     #[cfg(debug_assertions)]
