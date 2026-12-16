@@ -165,6 +165,8 @@ async fn disconnect_is_a_clean_close() {
     manager.disconnect(&id).await;
     let info = events.closed(&id).await;
     assert_eq!(info.reason, CloseReason::Closed);
+    // Our own hang-up is not a transport error: Electron sent no message.
+    assert_eq!(info.message, None);
     assert_eq!(manager.session_count(), 0);
 }
 

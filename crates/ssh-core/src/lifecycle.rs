@@ -286,7 +286,13 @@ async fn finish_shell(inner: &Inner, session: &Session) {
     );
     lock(&inner.sessions).remove(&session.id);
 
-    let transport_error = session.link.state().transport_error.clone();
+    // Hanging up ourselves makes the transport report "Disconnected";
+    // that is not an error, and Electron sent no message for it.
+    let transport_error = if intentional {
+        None
+    } else {
+        session.link.state().transport_error.clone()
+    };
     if let Some(e) = &transport_error {
         inner.log(
             &session.id,
