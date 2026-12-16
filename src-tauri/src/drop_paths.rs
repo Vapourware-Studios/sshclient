@@ -1,8 +1,15 @@
 //! Where dropped files live on disk. Electron handed the renderer a path
 //! for each dropped `File`; a webview does not. The window keeps the
 //! webview's own drag and drop (the SFTP panes drag entries between
-//! themselves), and on macOS the paths are read from the system drag
-//! pasteboard, which holds the file URLs of the drag in progress.
+//! themselves). On macOS the paths are read from the system drag
+//! pasteboard, which holds the file URLs of the drag in progress. On Linux
+//! WebKitGTK fetches the drag's data (including `text/uri-list`) from GTK
+//! before it tells the page a drag entered, so a `drag-data-received`
+//! handler on the webview widget sees the URIs first; it only listens and
+//! leaves the drop to WebKit. Windows has no equivalent: WebView2 hands a
+//! file's path to the host only after the drop, through
+//! `chrome.webview.postMessageWithAdditionalObjects`, which does not fit the
+//! synchronous `pathForFile` the renderer calls, so it returns none there.
 
 use url::Url;
 
@@ -34,7 +41,41 @@ fn drag_pasteboard_urls() -> Vec<String> {
         .collect()
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The URIs of the last drag GTK delivered to the webview.
+#[cfg(target_os = "linux")]
+static LINUX_DRAG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(target_os = "linux")]
+fn drag_pasteboard_urls() -> Vec<String> {
+    LINUX_DRAG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Records the URIs of every drag that reaches the webview.
+#[cfg(target_os = "linux")]
+pub fn watch_drags<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use gtk::prelude::WidgetExt;
+
+    let watched = window.with_webview(|webview| {
+        webview
+            .inner()
+            .connect_drag_data_received(|_, _, _, _, data, _, _| {
+                let uris: Vec<String> = data.uris().iter().map(ToString::to_string).collect();
+                if !uris.is_empty() {
+                    *LINUX_DRAG
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = uris;
+                }
+            });
+    });
+    if let Err(err) = watched {
+        eprintln!("[drop] dropped file paths are unavailable: {err}");
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn drag_pasteboard_urls() -> Vec<String> {
     Vec::new()
 }

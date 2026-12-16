@@ -74,6 +74,8 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
     }
 
     let window = platform_chrome(builder).build()?;
+    #[cfg(target_os = "linux")]
+    crate::drop_paths::watch_drags(&window);
     #[cfg(debug_assertions)]
     window.open_devtools();
     Ok(window)

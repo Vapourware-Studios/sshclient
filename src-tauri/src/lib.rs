@@ -12,6 +12,8 @@ mod env;
 mod feedback;
 mod fs_cmds;
 mod keys_cmds;
+mod links;
+mod linux_webview;
 mod local_network;
 mod local_term;
 mod nav_guard;
@@ -34,7 +36,6 @@ use std::time::Duration;
 
 use ssh_core::SshManager;
 use tauri::{App, AppHandle, Manager, RunEvent, Runtime};
-use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::electron_import::Plan;
 use crate::feedback::{FeedbackPrompt, FeedbackState};
@@ -46,6 +47,10 @@ use crate::state::AppState;
 const STARTUP_PROMPT_DELAY: Duration = Duration::from_secs(5);
 
 pub fn run() {
+    // Before anything else: WebKitGTK reads these once, and the process
+    // must still be single-threaded to change its environment.
+    #[cfg(target_os = "linux")]
+    linux_webview::apply();
     let app = tauri::Builder::default()
         // First, so a second launch hands its link here and exits. With
         // the deep-link feature the link arrives through on_open_url.
@@ -158,7 +163,7 @@ pub fn run() {
         .setup(|app| {
             let plan = init_state(app)?;
             window::create_main(app.handle())?;
-            listen_for_links(app.handle());
+            links::listen(app.handle());
             schedule_startup_prompt(app.handle());
             if let Plan::Ask(source) = plan {
                 offer_electron_import(app.handle(), source);
@@ -248,26 +253,6 @@ fn schedule_startup_prompt<R: Runtime>(app: &AppHandle<R>) {
             .unwrap_or(0);
         feedback::prompt(&app, state.feedback.check_startup(&version, now));
     });
-}
-
-/// `sshclient://` links: sign-in coming back from the browser, and share
-/// invites. Also the link this launch was started with.
-fn listen_for_links<R: Runtime>(app: &AppHandle<R>) {
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    if let Err(err) = app.deep_link().register_all() {
-        eprintln!("[links] could not register sshclient:// links: {err}");
-    }
-    let handle = app.clone();
-    app.deep_link().on_open_url(move |event| {
-        for url in event.urls() {
-            cloud_cmds::route_deep_link(&handle, url.as_str());
-        }
-    });
-    if let Ok(Some(urls)) = app.deep_link().get_current() {
-        for url in urls {
-            cloud_cmds::route_deep_link(app, url.as_str());
-        }
-    }
 }
 
 fn focus_main<R: Runtime>(app: &AppHandle<R>) {
