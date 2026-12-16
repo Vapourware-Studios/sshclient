@@ -31,6 +31,7 @@ ssh-core = { path = "../crates/ssh-core" }
 vault = { path = "../crates/vault" }
 cloud = { path = "../crates/cloud" }
 leveldb = { path = "../crates/leveldb" }
+termius = { path = "../crates/termius" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

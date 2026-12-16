@@ -27,8 +27,8 @@ is. Each phase ends in something testable and does not need the next one.
 | 4 | Wire `ssh-core` to `ssh:*`, `sftp:*`, `keys:*` channels; host-key and password prompts over events | IPC handlers in `main.js` | done |
 | 5 | Local terminal (portable-pty), serial port, dropped paths, shell helpers | `localTerm.js`, `serial.js`, `shell.js`, `localNetwork.js` | done |
 | 6 | Sync, share (WebSocket + AES-GCM frames), feedback prompt, deep links; import from the Electron app | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js`, `feedback.js` | done |
-| 7 | Termius import (the LevelDB + Snappy reader exists since phase 6) | `termiusImport.js` | next |
-| 8 | Updater (`tauri-plugin-updater`) | `updater.js` | |
+| 7 | Termius import (the LevelDB + Snappy reader exists since phase 6) | `termiusImport.js` | done |
+| 8 | Updater (`tauri-plugin-updater`) | `updater.js` | next |
 | 9 | Packaging + CI for macOS/Windows/Linux; Linux WebKitGTK mitigations; manual test matrix | electron-builder config | |
 | 10 | Security re-audit, parity checklist, remove Electron | — | |
 
@@ -93,7 +93,7 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
   (the SFTP panes need it). On macOS the paths come from the system drag
   pasteboard. Linux and Windows return none yet (phase 9).
 - Serial: mark and space parity are not supported by the serialport crate.
-- Still rejected until their phase: `update:*`, `termius:preview`.
+- Still rejected until their phase: `update:*`.
 
 ## Phase 6 notes (`crates/cloud`, `crates/leveldb`, `src-tauri`)
 
@@ -123,6 +123,23 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
   `SSHCLIENT_ELECTRON_IMPORT=off` skips it, `=ask` always asks.
 - The imported vault carries the Electron device's sync link, so both
   builds sync as the same device until one signs out.
+
+## Phase 7 notes (`crates/termius`)
+
+- Ports `termiusImport.js`: finds every Termius IndexedDB store (plain,
+  Store, Snap and Flatpak installs), reads each with `crates/leveldb` from a
+  temporary copy, decodes the V8-serialized records, opens the
+  XSalsa20-Poly1305 fields with every key the OS secret store holds
+  (`security`, `secret-tool`, Credential Manager via PowerShell), and ranks
+  the pairings the same way. `termius:preview` replies with the same
+  preview and sources, and the same error messages.
+- A test builds a synthetic store (example.com, demo, 192.0.2.x), runs the
+  real `termiusImport.js` over it under Node and compares the result.
+- Differences: `updated_at` stamps are parsed as ISO 8601 only (what
+  Termius writes), not every format `Date.parse` accepts; a truncated array
+  in a record ends where the bytes end instead of hanging; rows are read in
+  key order, so the order no longer depends on which file came first.
+- Not checked against a real Termius install or keychain yet.
 
 ## Risks
 

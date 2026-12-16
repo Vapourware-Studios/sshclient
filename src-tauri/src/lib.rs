@@ -22,6 +22,7 @@ mod ssh_cmds;
 mod ssh_events;
 mod state;
 mod term_buffer;
+mod termius_cmds;
 mod vault_cmds;
 mod window;
 
@@ -145,6 +146,7 @@ pub fn run() {
             cloud_cmds::share_input,
             feedback::feedback_submit,
             feedback::feedback_opt_out,
+            termius_cmds::termius_preview,
         ])
         .on_window_event(on_window_event)
         .setup(|app| {

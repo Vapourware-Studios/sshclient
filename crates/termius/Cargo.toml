@@ -1,0 +1,17 @@
+[package]
+name = "termius"
+version = "0.1.0"
+description = "Termius import for sshclient: the Rust port of src/main/termiusImport.js"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+crypto_secretbox = "0.1"
+indexmap = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tempfile = "3"
+leveldb = { path = "../leveldb" }
