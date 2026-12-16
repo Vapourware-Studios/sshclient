@@ -5,14 +5,29 @@
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use tauri::WebviewWindow;
-use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, MessageDialogBuilder};
 
 use crate::state::error_reply;
 
 const MAX_CUSTOM_CSS_BYTES: u64 = 512 * 1024;
 const CSS_FILTER: (&str, &[&str]) = ("CSS", &["css"]);
 const THEME_TEMPLATE_NAME: &str = "sshclient-theme.css";
+
+/// A message box sheeted to the main window, as Electron's were: on macOS
+/// that is an NSAlert with the app icon. Without a parent the dialog
+/// plugin falls back to a system CFUserNotification alert, drawn with a
+/// generic "!" speech bubble instead of the app icon. A hidden or minimized
+/// window cannot hold a sheet, so then the dialog stands alone.
+pub fn message<R: Runtime>(app: &AppHandle<R>, text: impl Into<String>) -> MessageDialogBuilder<R> {
+    let builder = app.dialog().message(text);
+    let shown =
+        |w: &WebviewWindow<R>| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true);
+    match app.get_webview_window(crate::window::MAIN_LABEL) {
+        Some(main) if shown(&main) => builder.parent(&main),
+        _ => builder,
+    }
+}
 
 /// Runs a blocking dialog off the async runtime and the main thread.
 async fn run<T: Send + 'static>(

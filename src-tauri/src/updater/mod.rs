@@ -16,7 +16,7 @@ use std::time::Duration;
 use cloud::api::{ApiRequest, Method};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
+use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogResult};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::feedback::FeedbackState;
@@ -309,7 +309,9 @@ async fn ask(
     detail: String,
     buttons: MessageDialogButtons,
 ) -> MessageDialogResult {
-    let dialog = app.dialog().message(detail).title(title).buttons(buttons);
+    let dialog = crate::dialogs::message(app, detail)
+        .title(title)
+        .buttons(buttons);
     blocking(move || dialog.blocking_show_with_result())
         .await
         .unwrap_or_default()

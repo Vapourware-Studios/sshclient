@@ -81,6 +81,27 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
     Ok(window)
 }
 
+/// macOS: the Dock shows the PNG artwork as drawn, as Electron's
+/// `app.dock.setIcon` did. Left to the bundle's .icns, recent macOS draws
+/// the icon inside a dark frame (it is not an Icon Composer icon).
+#[cfg(target_os = "macos")]
+pub fn set_dock_icon() {
+    use objc2::{AllocAnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    const ICON: &[u8] = include_bytes!("../../build/icon.png");
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(ICON);
+    let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
+        return;
+    };
+    // SAFETY: on the main thread (checked above), with a valid image.
+    unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
+}
+
 /// macOS: inset traffic lights over a see-through window, as Electron's
 /// `hiddenInset` + `transparent` gave. Elsewhere: no native frame, the
 /// renderer draws its own controls.

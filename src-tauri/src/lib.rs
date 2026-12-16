@@ -162,6 +162,8 @@ pub fn run() {
         .on_window_event(on_window_event)
         .setup(|app| {
             let plan = init_state(app)?;
+            #[cfg(target_os = "macos")]
+            window::set_dock_icon();
             window::create_main(app.handle())?;
             links::listen(app.handle());
             schedule_startup_prompt(app.handle());
@@ -266,32 +268,32 @@ fn focus_main<R: Runtime>(app: &AppHandle<R>) {
 /// This build already has a vault and the Electron build's was found: ask
 /// once whether to bring it over.
 fn offer_electron_import<R: Runtime>(app: &AppHandle<R>, source: PathBuf) {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
     let handle = app.clone();
-    app.dialog()
-        .message(
-            "Your hosts, keys, snippets and settings from the previous version of \
+    dialogs::message(
+        app,
+        "Your hosts, keys, snippets and settings from the previous version of \
              SSH Client can be brought into this one.\n\n\
              This replaces the vault in this version; the current one is kept as a \
              backup file. The previous version's data is not changed.",
-        )
-        .title("Import from the previous version?")
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "Import".into(),
-            "Don't Import".into(),
-        ))
-        .show(move |accepted| {
-            let Some(state) = handle.try_state::<AppState>() else {
-                return;
-            };
-            if !accepted {
-                electron_import::decline(&state.data_dir, &source);
-                return;
-            }
-            let app = handle.clone();
-            tauri::async_runtime::spawn_blocking(move || import_into_running(&app, &source));
-        });
+    )
+    .title("Import from the previous version?")
+    .kind(MessageDialogKind::Info)
+    .buttons(MessageDialogButtons::OkCancelCustom(
+        "Import".into(),
+        "Don't Import".into(),
+    ))
+    .show(move |accepted| {
+        let Some(state) = handle.try_state::<AppState>() else {
+            return;
+        };
+        if !accepted {
+            electron_import::decline(&state.data_dir, &source);
+            return;
+        }
+        let app = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || import_into_running(&app, &source));
+    });
 }
 
 /// Swaps the vault file under the running app: the old connection is
@@ -346,9 +348,8 @@ fn swap_vault(
 }
 
 fn show_import_error<R: Runtime>(app: &AppHandle<R>, err: &str) {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-    app.dialog()
-        .message(format!("The import did not complete: {err}"))
+    use tauri_plugin_dialog::MessageDialogKind;
+    dialogs::message(app, format!("The import did not complete: {err}"))
         .kind(MessageDialogKind::Error)
         .show(|_| {});
 }
