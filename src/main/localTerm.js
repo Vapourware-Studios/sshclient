@@ -23,7 +23,9 @@ function connect(config = {}, handlers = {}) {
     env: process.env,
   });
 
-  const session = { term, history: [], historyLength: 0, seq: 0, attached: false, disconnecting: false };
+  // The renderer quotes dropped file paths for this shell, so it is handed
+  // back on attach.
+  const session = { term, shell, history: [], historyLength: 0, seq: 0, attached: false, disconnecting: false };
   sessions.set(sessionId, session);
 
   term.onData((text) => {
@@ -58,9 +60,9 @@ function resize(sessionId, cols, rows) {
 
 function attach(sessionId) {
   const session = sessions.get(sessionId);
-  if (!session) return { backlog: '', lastSeq: 0 };
+  if (!session) return { backlog: '', lastSeq: 0, shell: null };
   session.attached = true;
-  return { backlog: session.history.join(''), lastSeq: session.seq };
+  return { backlog: session.history.join(''), lastSeq: session.seq, shell: session.shell };
 }
 
 function disconnect(sessionId) {

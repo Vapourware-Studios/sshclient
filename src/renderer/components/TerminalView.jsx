@@ -5,6 +5,7 @@ import { Slider } from '@/components/ui/slider';
 import { useTheme } from '@/lib/theme-settings.jsx';
 import { memberColorHex, useCursorSlot } from '@/lib/sharing.jsx';
 import { Pause, Play } from 'lucide-react';
+import { DROP_ERROR_NOTICES, dropNotice, dropText, shellDropError } from '@/lib/drop-paths.mjs';
 
 const ADAPTERS = {
   ssh: {
@@ -46,6 +47,19 @@ const ADAPTERS = {
 
 const MIN_FONT_SIZE = 4;
 const MAX_FONT_SIZE = 40;
+const DROP_NOTICE_MS = 5000;
+
+function isFileDrag(event) {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+}
+
+function pathOnDisk(file) {
+  try {
+    return window.api.pathForFile(file);
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Sizes the font so an owner's cols x rows grid fills the room this window
@@ -97,6 +111,15 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
   const [playing, setPlaying] = useState(true);
   const [position, setPosition] = useState(0);
   const duration = recording?.duration ?? 0;
+  // The local shell, from attach: dropped paths are quoted for it.
+  const shellRef = useRef(null);
+  // Whether attach has resolved or failed: tells "still starting" apart from
+  // "no shell" when a drop arrives while shellRef is empty.
+  const attachSettledRef = useRef(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [dropMessage, setDropMessage] = useState(null);
+  const takesDrops = kind !== 'playback';
+  const remoteNotice = dropNotice(kind);
 
   useEffect(() => {
     const term = new Terminal({
@@ -203,6 +226,8 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
     resizeObserver.observe(containerRef.current);
 
     let pendingLive = [];
+    shellRef.current = null;
+    attachSettledRef.current = false;
 
     const unsubData = window.api[adapter.onData]((payload) => {
       if (payload.sessionId !== sessionId) return;
@@ -213,6 +238,8 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
     let disposed = false;
     window.api[adapter.attach](sessionId).then((result) => {
       if (disposed) return;
+      shellRef.current = result?.shell ?? null;
+      attachSettledRef.current = true;
       if (result?.backlog) term.write(result.backlog);
       for (const payload of pendingLive) {
         if (payload.seq > (result?.lastSeq ?? 0)) term.write(payload.data);
@@ -226,6 +253,14 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
           refit();
         }
       }
+    }).catch((err) => {
+      if (disposed) return;
+      // No shell and no backlog, but output that arrived meanwhile is still
+      // worth showing, and later output must not pile up in pendingLive.
+      attachSettledRef.current = true;
+      for (const payload of pendingLive) term.write(payload.data);
+      pendingLive = null;
+      term.write(`\r\n\x1b[31m[error] could not attach: ${err?.message ?? err}\x1b[0m\r\n`);
     });
 
     const unsubSize = watching
@@ -332,9 +367,59 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
     }
   }, [active]);
 
+  useEffect(() => {
+    if (!dropMessage) return;
+    const timer = setTimeout(() => setDropMessage(null), DROP_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [dropMessage]);
+
+  // Files dropped on a local terminal type their paths, as a native terminal
+  // does. Anywhere else the path would name nothing, so the drop is refused
+  // and the overlay says why.
+  const handleDragOver = (e) => {
+    if (!takesDrops || !isFileDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = remoteNotice ? 'none' : 'copy';
+    setDragOver(true);
+  };
+
+  const handleDragLeave = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false);
+  };
+
+  const handleDrop = (e) => {
+    if (!takesDrops || !isFileDrag(e)) return;
+    e.preventDefault();
+    setDragOver(false);
+    // Refused in dragover already; this is for a platform that drops anyway.
+    if (remoteNotice) {
+      setDropMessage(remoteNotice);
+      return;
+    }
+
+    const term = termRef.current;
+    if (!term) return;
+    const shellError = shellDropError(shellRef.current, attachSettledRef.current);
+    if (shellError) {
+      setDropMessage(DROP_ERROR_NOTICES[shellError]);
+      return;
+    }
+    const result = dropText(Array.from(e.dataTransfer.files, pathOnDisk), shellRef.current);
+    if (result.error) {
+      setDropMessage(DROP_ERROR_NOTICES[result.error]);
+      return;
+    }
+    // paste(), not a raw write: the shell gets it as a bracketed paste.
+    term.paste(result.text);
+    term.focus();
+  };
+
   return (
     <div
       className={`absolute inset-0 flex flex-col bg-background ${active ? '' : 'invisible pointer-events-none'}`}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
       {/* The padding lives on a wrapper, never on the element xterm is opened
           into. The fit addon sizes the grid from getComputedStyle(parent)
@@ -344,6 +429,27 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
       <div className="min-h-0 flex-1 overflow-hidden p-2">
         <div className="size-full" ref={containerRef} />
       </div>
+
+      {dragOver && (
+        <div
+          className={`pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed bg-background/85 p-6 ${
+            remoteNotice ? 'border-muted-foreground/40' : 'border-primary/60'
+          }`}
+        >
+          <p className="max-w-sm text-center text-sm text-foreground">
+            {remoteNotice ?? 'Drop to insert the file path'}
+          </p>
+        </div>
+      )}
+
+      {dropMessage && (
+        <div
+          role="status"
+          className="pointer-events-none absolute bottom-4 left-1/2 z-10 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-md border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-md"
+        >
+          {dropMessage}
+        </div>
+      )}
 
       {kind === 'playback' && (
         <div className="flex shrink-0 items-center gap-3 border-t px-4 py-3">
