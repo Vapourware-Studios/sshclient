@@ -123,6 +123,26 @@ test('every dropText error has a notice to show', async () => {
   assert.doesNotMatch(DROP_ERROR_NOTICES['unsafe-name'], /control characters/);
 });
 
+test('drops before attach resolves say the terminal is still starting', async () => {
+  const { DROP_ERROR_NOTICES, shellDropError } = await load();
+
+  assert.equal(shellDropError(null, false), 'starting');
+  assert.match(DROP_ERROR_NOTICES.starting, /still starting/);
+});
+
+test('drops on a terminal attach left without a shell say there is no shell', async () => {
+  const { DROP_ERROR_NOTICES, shellDropError } = await load();
+
+  assert.equal(shellDropError(null, true), 'no-shell');
+  assert.equal(typeof DROP_ERROR_NOTICES['no-shell'], 'string');
+});
+
+test('drops on an attached shell have no shell error', async () => {
+  const { shellDropError } = await load();
+
+  assert.equal(shellDropError('/bin/zsh', true), null);
+});
+
 for (const name of ['sh', 'bash', 'zsh', 'dash', 'ksh']) {
   const shell = findShell(name);
   test(`POSIX-quoted paths reach ${name} as one literal argument`, { skip: !shell && `${name} not installed` }, async () => {

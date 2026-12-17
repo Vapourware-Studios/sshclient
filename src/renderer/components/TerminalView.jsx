@@ -5,7 +5,7 @@ import { Slider } from '@/components/ui/slider';
 import { useTheme } from '@/lib/theme-settings.jsx';
 import { memberColorHex, useCursorSlot } from '@/lib/sharing.jsx';
 import { Pause, Play } from 'lucide-react';
-import { DROP_ERROR_NOTICES, dropNotice, dropText } from '@/lib/drop-paths.mjs';
+import { DROP_ERROR_NOTICES, dropNotice, dropText, shellDropError } from '@/lib/drop-paths.mjs';
 
 const ADAPTERS = {
   ssh: {
@@ -113,6 +113,9 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
   const duration = recording?.duration ?? 0;
   // The local shell, from attach: dropped paths are quoted for it.
   const shellRef = useRef(null);
+  // Whether attach has resolved or failed: tells "still starting" apart from
+  // "no shell" when a drop arrives while shellRef is empty.
+  const attachSettledRef = useRef(false);
   const [dragOver, setDragOver] = useState(false);
   const [dropMessage, setDropMessage] = useState(null);
   const takesDrops = kind !== 'playback';
@@ -223,6 +226,8 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
     resizeObserver.observe(containerRef.current);
 
     let pendingLive = [];
+    shellRef.current = null;
+    attachSettledRef.current = false;
 
     const unsubData = window.api[adapter.onData]((payload) => {
       if (payload.sessionId !== sessionId) return;
@@ -234,6 +239,7 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
     window.api[adapter.attach](sessionId).then((result) => {
       if (disposed) return;
       shellRef.current = result?.shell ?? null;
+      attachSettledRef.current = true;
       if (result?.backlog) term.write(result.backlog);
       for (const payload of pendingLive) {
         if (payload.seq > (result?.lastSeq ?? 0)) term.write(payload.data);
@@ -247,6 +253,14 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
           refit();
         }
       }
+    }).catch((err) => {
+      if (disposed) return;
+      // No shell and no backlog, but output that arrived meanwhile is still
+      // worth showing, and later output must not pile up in pendingLive.
+      attachSettledRef.current = true;
+      for (const payload of pendingLive) term.write(payload.data);
+      pendingLive = null;
+      term.write(`\r\n\x1b[31m[error] could not attach: ${err?.message ?? err}\x1b[0m\r\n`);
     });
 
     const unsubSize = watching
@@ -384,7 +398,12 @@ export default function TerminalView({ sessionId, kind = 'ssh', active, recordin
     }
 
     const term = termRef.current;
-    if (!term || !shellRef.current) return;
+    if (!term) return;
+    const shellError = shellDropError(shellRef.current, attachSettledRef.current);
+    if (shellError) {
+      setDropMessage(DROP_ERROR_NOTICES[shellError]);
+      return;
+    }
     const result = dropText(Array.from(e.dataTransfer.files, pathOnDisk), shellRef.current);
     if (result.error) {
       setDropMessage(DROP_ERROR_NOTICES[result.error]);

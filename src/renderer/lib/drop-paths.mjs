@@ -83,8 +83,21 @@ export function dropNotice(kind) {
   return 'Dropping files inserts their paths in local terminals only.';
 }
 
-/** What to show for each `dropText` error. */
+/**
+ * Why a drop cannot reach the shell yet, or null when it can.
+ * @param {string | null} shell The shell attach reported, or null.
+ * @param {boolean} attachSettled Whether attach has resolved or failed.
+ * @returns {'starting' | 'no-shell' | null}
+ */
+export function shellDropError(shell, attachSettled) {
+  if (shell) return null;
+  return attachSettled ? 'no-shell' : 'starting';
+}
+
+/** What to show for each `dropText` and `shellDropError` error. */
 export const DROP_ERROR_NOTICES = {
   'no-paths': 'Those items are not files on this computer, so there is no path to insert.',
   'unsafe-name': 'That file name cannot be typed safely into this shell, so its path was not inserted.',
+  starting: 'The terminal is still starting. Drop the files again in a moment.',
+  'no-shell': 'This terminal is not connected to a shell, so there is nowhere to insert the path.',
 };
