@@ -29,8 +29,8 @@ is. Each phase ends in something testable and does not need the next one.
 | 6 | Sync, share (WebSocket + AES-GCM frames), feedback prompt, deep links; import from the Electron app | `sync.js`, `share.js`, `shareFrame.js`, `feedbackPrompt.js`, `feedback.js` | done |
 | 7 | Termius import (the LevelDB + Snappy reader exists since phase 6) | `termiusImport.js` | done |
 | 8 | Updater (`tauri-plugin-updater`) | `updater.js` | done |
-| 9 | Packaging + CI for macOS/Windows/Linux; Linux WebKitGTK mitigations; manual test matrix | electron-builder config | next |
-| 10 | Security re-audit, parity checklist, remove Electron | — | |
+| 9 | Packaging + CI for macOS/Windows/Linux; Linux WebKitGTK mitigations; manual test matrix | electron-builder config | done (macOS checked locally; Windows/Linux only in CI, not yet run) |
+| 10 | Security review (by Greptile), parity checklist, manual test matrix, remove Electron | — | next |
 
 Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
 
@@ -192,12 +192,81 @@ Phases 3, 5, 6 and 7 are independent of each other once phase 2 exists.
   to update from), the deb/rpm/pacman flows on a real distro, Windows
   install on quit, and the restart prompts in the built app.
 
+## Phase 9 notes (`src-tauri`, `.github/workflows`, `packaging`)
+
+- **Bundles.** `tauri.conf.json` builds app + dmg (macOS 12+), NSIS
+  (per-user) + MSI (Windows), AppImage + deb + rpm (Linux). The binary is
+  `sshclient`; on Linux `tauri.linux.conf.json` sets the product name to
+  `sshclient` so the deb/rpm package name matches the Electron one. The
+  desktop entry comes from `linux/sshclient.desktop`; the `sshclient://`
+  scheme is registered by the macOS Info.plist, the NSIS/MSI registry and
+  the deb/rpm MimeType. `Info.plist` adds the Local Network usage text.
+  No `licenseFile`: it adds a DMG licence page, and the bundler's DMG
+  script breaks on that step when the repo path has a space.
+- **Signing.** No paid certificates. macOS is ad-hoc signed
+  (`signingIdentity: "-"`), not notarized; Windows is unsigned. Updates
+  are still verified with the minisign updater key.
+  `packaging/INSTALL.md` explains the Gatekeeper and SmartScreen steps.
+- **Versions.** `package.json` is the single source;
+  `scripts/version-sync.mjs` checks or writes Cargo.toml/Cargo.lock and
+  checks the release tag.
+- **CI.** `tauri-ci.yml` runs fmt, clippy (`-D warnings`) and
+  `cargo test` on Linux, macOS and Windows, plus `npm test`.
+  `tauri-release.yml` (tag `v*` or manual) runs prepare (version and tag
+  check, create or reuse a draft release), build (macOS arm64/x64,
+  Windows x64, Linux x64/arm64 with tauri-action, in the `release`
+  environment that holds `TAURI_SIGNING_PRIVATE_KEY`), then finalize:
+  `scripts/tauri-release/latest-json.mjs` writes `latest.json` from the
+  `.sig` files (each signature must name the release version, and all 13
+  required platform keys must be present, including the
+  `linux-<arch>-deb`/`-rpm` entries for the package flow), plus
+  `SHA256SUMS`. It renders the Homebrew cask, winget and AUR manifests
+  from `packaging/*/*.in` as a workflow artifact. Releases stay drafts;
+  publishing and the package-manager submissions are manual (see
+  `packaging/README.md`). No pacman package and no `linux-<arch>-pacman`
+  entry: the bundler cannot sign one.
+- **Linux WebKitGTK.** `linux_webview.rs` sets
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1` on NVIDIA, plus
+  `__NV_DISABLE_EXPLICIT_SYNC=1` on Wayland, unless the user set them or
+  `SSHCLIENT_WEBKIT_WORKAROUNDS=off`. `WEBKIT_DISABLE_COMPOSITING_MODE=1`
+  is only documented as a manual fallback. A `backdrop-filter` fallback
+  and a debounced terminal `fit()` were not done.
+- **Dropped paths.** Linux now reads them from GTK drag data. Windows still
+  returns none: WebView2 only hands over paths after the drop, which does
+  not fit the synchronous `pathForFile`.
+- **macOS look.** Update and import prompts are sheets on the main window
+  when it is visible, instead of a parentless alert with a "!" badge. The
+  Dock icon is set at runtime from the 512 px PNG (as Electron did) to
+  avoid the dark frame macOS draws around legacy icons; decoding the
+  1280 px source cost ~50 MB, the 512 px one ~8 MB. Devtools in debug
+  builds open only with `SSHCLIENT_DEVTOOLS=1`.
+- **Checked locally (macOS arm64 release build).** Bundle contents, the
+  ad-hoc signature, and the `.sig` against the public key. An end-to-end
+  update from 0.2.0 to 0.2.1 over a local `latest.json`: installs and
+  restarts; a tampered file and a version mismatch are both rejected.
+  Idle RAM on the vault screen: app ~34 MB, WebContent ~35–86 MB
+  (lower when the window is in the background), GPU ~10 MB,
+  Networking ~7 MB, one WebContent process. The second WebContent seen
+  earlier was the debug build's auto-opened Web Inspector.
+- **Not checked yet.** Any Windows or Linux build, either workflow
+  (`actionlint` was not available either), Pageant, the deb/rpm update
+  flow on a real distro, the Dock icon by eye in the release build, and
+  the manual test matrix (moved to phase 10).
+- `release.yml` (Electron) stays until phase 10. The first Tauri release
+  marked latest takes over the Electron update feed, so one last Electron
+  release should point users at it. The linux-packages repository moves
+  to the Tauri deb/rpm in phase 10.
+
 ## Risks
 
-- **Linux webview** (WebKitGTK): NVIDIA blank windows, `backdrop-filter`
-  under the DMABUF workaround, resize stutter. Mitigations in
-  `spike/README.md`; Tauri 3 CEF runtime is the fallback.
+- **Linux webview** (WebKitGTK): NVIDIA blank windows (mitigated by the
+  automatic DMABUF/explicit-sync settings), `backdrop-filter` under the
+  DMABUF workaround, resize stutter. Tauri 3 CEF runtime is the fallback.
+- **Unsigned builds**: Gatekeeper and SmartScreen warnings on first
+  launch; an ad-hoc signed macOS update can ask again for Local Network
+  and Keychain access.
+- **Untested CI**: Windows and Linux builds and both workflows have not
+  run yet; expect fixes on the first run.
 - **Data migration**: covered by the phase 6 import; the Ask dialog path
   is untested in the built app.
-- **Windows agent/Pageant**: implemented, untested until a Windows CI
-  runner exists (phase 9).
+- **Windows agent/Pageant**: implemented, untested on Windows.
